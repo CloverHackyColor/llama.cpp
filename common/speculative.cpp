@@ -203,6 +203,7 @@ struct common_speculative_impl {
     common_speculative_impl(common_speculative_type type, uint32_t n_seq, int32_t n_max) : type(type), n_seq(n_seq), n_max(n_max) {}
 
     virtual ~common_speculative_impl() = default;
+    virtual void reset() {}
 
     virtual void begin(llama_seq_id seq_id, const llama_tokens & prompt) = 0;
 
@@ -2074,6 +2075,32 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         backend_chains.clear();
     }
 
+    // Здесь отдельный метод reset()
+    void reset() override {
+        for (auto & smpl : smpls) {
+            common_sampler_reset(smpl.get());
+        }
+
+        for (auto & h : pending_h) {
+            std::fill(h.begin(), h.end(), 0.0f);
+        }
+
+        for (auto & h : verify_h) {
+            h.clear();
+        }
+
+        for (auto & h : chain_h) {
+            h.clear();
+        }
+
+        std::fill(i_batch_beg.begin(), i_batch_beg.end(), -1);
+        std::fill(i_batch_end.begin(), i_batch_end.end(), -1);
+        std::fill(verify_h_rows.begin(), verify_h_rows.end(), 0);
+        std::fill(i_last.begin(), i_last.end(), -1);
+        std::fill(verify_row0.begin(), verify_row0.end(), -1);
+
+    }
+
     void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
         // reset here rather than per round, or two identical requests differ
         common_sampler_reset(smpls[seq_id].get());
@@ -3544,6 +3571,17 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
         common_time_meas tm(impl->t_begin_us, !impl->gen_perf);
         impl->begin(seq_id, prompt);
         impl->n_call_begin++;
+    }
+}
+
+void common_speculative_reset(common_speculative * spec)
+{
+    if (spec == nullptr) {
+        return;
+    }
+
+    for (auto & impl : spec->impls) {
+        impl->reset();
     }
 }
 

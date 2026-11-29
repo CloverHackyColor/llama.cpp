@@ -235,6 +235,7 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
             if (0 < p0 && p0 <= cell.pos && p1 > cell.pos) {
                 // a cell shared by several sequences cannot move back for only one of them
                 if (cell.seq_id.size() > 1) {
+//                    LLAMA_LOG_WARN("%s: rollback rejected: shared cell\n", __func__);
                     return false;
                 }
                 // the filter kept no layer (e.g. an MTP draft context), so only the position moves back
@@ -245,6 +246,23 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
                 const llama_pos rollback = cell.pos - (p0 - 1);
                 // pending rollback is single-use
                 const bool pending = rs_idx[seq_id] != 0;
+                //SI
+                // LLAMA_LOG_WARN(
+                //     "%s: seq=%d p0=%d cell.pos=%d rollback=%d "
+                //     "rs_max=%u rs_idx=%u pending=%d shared=%zu "
+                //     "n_rs_seq=%u rs_replay=%d\n",
+                //     __func__,
+                //     seq_id,
+                //     p0,
+                //     cell.pos,
+                //     rollback,
+                //     cell.rs_max,
+                //     rs_idx[seq_id],
+                //     pending,
+                //     cell.seq_id.size(),
+                //     n_rs_seq,
+                //     rs_replay
+                // );
                 if (!pending && rollback >= 1 && rollback <= (llama_pos) cell.rs_max) {
                     if (rs_replay) {
                         // the next ubatch replays only the kept pending tokens
@@ -256,6 +274,7 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
                     cell.pos = p0 - 1;
                     return true;
                 }
+//                LLAMA_LOG_WARN("%s: rollback rejected: pending or insufficient snapshots\n", __func__);
                 return false;
             }
             // invalidate tails which will be cleared
@@ -266,7 +285,7 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
     } else {
         // seq_id is negative, then the range should include everything or nothing
         if (p0 != p1 && (p0 != 0 || p1 != std::numeric_limits<llama_pos>::max())) {
-            //printf("[DEBUG] inside `llama_memory_recurrent::seq_rm`: `seq_id` is negative, so returning false\n");
+//            printf("[DEBUG] inside `llama_memory_recurrent::seq_rm`: `seq_id` is negative, so returning false\n");
             return false;
         }
     }
