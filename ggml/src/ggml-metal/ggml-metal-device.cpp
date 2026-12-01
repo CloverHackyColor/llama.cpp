@@ -1086,7 +1086,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     GGML_TENSOR_LOCALS( int32_t, ne1, op->src[1], ne);
     auto * props_dev = ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
     const int simd_width = props_dev->simd_width;
-    int nw = simd_width; // number of src1 rows per simdgroup
+    int nw = 32; // number of src1 rows per simdgroup
 
     char base[256];
     char name[256];
@@ -1183,6 +1183,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
             {
                 nsg = simd_width == 64 ? 1 : N_SG_Q4_K;
                 nr0 = N_R0_Q4_K;
+                nw = simd_width;
             } break;
         case GGML_TYPE_Q5_K:
             {
@@ -1306,7 +1307,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     snprintf(base, 256, "kernel_mul_mv_%s_%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1),
              suffix);
-    snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_split=%d", base, nsg, ne12, r2, r3, split);
+    snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_split=%d_nw=%d", base, nsg, ne12, r2, r3, split, nw );
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
