@@ -1306,6 +1306,13 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_split=%d", base, nsg, ne12, r2, r3, split);
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
+    //SI
+    if (tsrc0 == GGML_TYPE_Q4_K) {
+        GGML_LOG_INFO(
+            "%s: requested %s, cache=%s\n",
+            __func__, name, res.pipeline ? "HIT" : "MISS"
+        );
+    }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
@@ -1319,6 +1326,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
         ggml_metal_cv_free(cv);
     }
+
 
     res.nr0  = nr0;
     res.nr1  = nr1;
