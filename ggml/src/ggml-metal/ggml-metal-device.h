@@ -59,7 +59,8 @@ struct ggml_metal_pipeline_with_params {
 };
 
 int ggml_metal_pipeline_max_theads_per_threadgroup(struct ggml_metal_pipeline_with_params pipeline);
-
+int ggml_metal_pipeline_thread_execution_width(
+    struct ggml_metal_pipeline_with_params pipeline);
 //
 // MTLCommandBuffer wrapper
 //

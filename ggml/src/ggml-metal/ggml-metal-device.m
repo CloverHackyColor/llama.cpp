@@ -11,6 +11,7 @@
 #include <Metal/Metal.h>
 
 #include <stdatomic.h>
+#include <string.h>
 
 #ifndef TARGET_OS_VISION
 #define TARGET_OS_VISION 0
@@ -98,6 +99,11 @@ void ggml_metal_pipeline_free(ggml_metal_pipeline_t pipeline) {
 
 int ggml_metal_pipeline_max_theads_per_threadgroup(struct ggml_metal_pipeline_with_params pipeline) {
     return pipeline.pipeline->obj.maxTotalThreadsPerThreadgroup;
+}
+
+int ggml_metal_pipeline_thread_execution_width(
+        struct ggml_metal_pipeline_with_params pipeline) {
+    return pipeline.pipeline->obj.threadExecutionWidth;
 }
 
 //
@@ -817,7 +823,16 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_compile_pipeline(ggml_
 
         res.pipeline = ggml_metal_pipeline_init();
         res.pipeline->obj = obj;
-
+        //SI
+        if (strstr(name, "mul_mv") != NULL) {
+            GGML_LOG_INFO(
+                "%s: pipeline %-48s th_width=%d th_max=%d\n",
+                __func__,
+                name,
+                (int) obj.threadExecutionWidth,
+                (int) obj.maxTotalThreadsPerThreadgroup
+            );
+        }
         ggml_metal_pipelines_add(lib->pipelines, name, res.pipeline);
     }
 
