@@ -1190,7 +1190,61 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                     dev->props.has_bfloat = false;
                 }
 
-                dev->props.has_tensor = ggml_metal_has_tensor(dev->mtl_device);
+                dev->props.has_tensor = [dev->mtl_device supportsFamily:MTLGPUFamilyMetal4_GGML];
+                if (getenv("GGML_METAL_TENSOR_DISABLE") != NULL) {
+                    dev->props.has_tensor = false;
+                }
+
+                dev->props.simd_width = 32; // safe default
+                {
+                    NSError * probe_err = nil;
+                    id<MTLLibrary> probe_lib = [dev->mtl_device newLibraryWithSource:
+                        @"#include <metal_stdlib>\n"
+                        "using namespace metal;\n"
+                        "kernel void ggml_probe_simd(device float* x [[buffer(0)]], "
+                        "uint i [[thread_position_in_grid]]) { x[i] = x[i]; }"
+                        options:nil error:&probe_err];
+
+                    if (probe_lib) {
+                        id<MTLFunction> probe_fn =
+                            [probe_lib newFunctionWithName:@"ggml_probe_simd"];
+
+                        if (probe_fn) {
+                            id<MTLComputePipelineState> probe_ps =
+                                [dev->mtl_device
+                                    newComputePipelineStateWithFunction:probe_fn
+                                    error:&probe_err];
+
+                            if (probe_ps && probe_ps.threadExecutionWidth > 0) {
+                                dev->props.simd_width =
+                                    (int) probe_ps.threadExecutionWidth;
+                            }
+
+                            [probe_ps release];
+                            [probe_fn release];
+                        }
+
+                        [probe_lib release];
+                    }
+
+                    GGML_LOG_INFO("%s: probed SIMD-group width = %d\n",
+                                __func__, dev->props.simd_width);
+                }
+
+                // note: disable the tensor API by default for old chips because with the current implementation it is not useful
+                // - M2 Ultra:   ~5% slower
+                // - M4, M4 Max: no significant difference
+                //
+                // TODO: try to update the tensor API kernels to at least match the simdgroup performance
+                if (getenv("GGML_METAL_TENSOR_ENABLE") == NULL &&
+                    ![[dev->mtl_device name] containsString:@"M5"] &&
+                    ![[dev->mtl_device name] containsString:@"M6"] &&
+                    ![[dev->mtl_device name] containsString:@"A19"] &&
+                    ![[dev->mtl_device name] containsString:@"A20"]) {
+                    GGML_LOG_INFO("%s: tensor API disabled for pre-M5 and pre-A19 devices\n", __func__);
+                    dev->props.has_tensor = false;
+                }
+
 
                 // double-check that the tensor API compiles
                 if (dev->props.has_tensor) {
