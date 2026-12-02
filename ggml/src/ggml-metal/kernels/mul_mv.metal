@@ -1519,7 +1519,7 @@ kernel void kernel_mul_mv_q3_K_f32(
     kernel_mul_mv_q3_K_f32_impl<N_R0_Q3_K, constant ggml_metal_kargs_mul_mv &>(args, src0, src1, dst, nullptr, tgpig, tiisg, sgitg);
 }
 
-template<int nr0, typename args_t>
+template<int nr0, typename args_t, short NSPLIT = 1>
 void kernel_mul_mv_q4_K_f32_impl(
         args_t args,
         device const char * src0,
@@ -1531,14 +1531,15 @@ void kernel_mul_mv_q4_K_f32_impl(
         ushort sgitg) {
     const short NSG = FC_mul_mv_nsg;
     const short NG = FC_mul_mv_nw/8;
-    const short GB = NG;
+    const short GB = NG/NSPLIT;
+    const short ix  = (tiisg/8)%GB;
+    const short sub = (tiisg/8)/GB;
 
-    const short ix = (tiisg/8)%GB;
+
     constexpr uint16_t kmask1 = 0x3f3f;
     constexpr uint16_t kmask2 = 0x0f0f;
     constexpr uint16_t kmask3 = 0xc0c0;
 
- //   const short ix = tiisg/8;  // 0...3
     const short it = tiisg%8;  // 0...7
     const short iq = it/4;     // 0 or 1
     const short ir = it%4;     // 0...3
@@ -1549,7 +1550,8 @@ void kernel_mul_mv_q4_K_f32_impl(
     const int r1 = tgpig.y;
     const int im = tgpig.z;
 
-    const int first_row = (r0 * NSG + sgitg) * nr0;
+    const int first_row =
+        ((r0 * NSG + sgitg) * NSPLIT + sub) * nr0;
 
     const uint i12 = im%FC_mul_mv_ne12;
     const uint i13 = im/FC_mul_mv_ne12;
@@ -1580,41 +1582,54 @@ void kernel_mul_mv_q4_K_f32_impl(
             yh[i+8] = y4[i+160]; sumy[3] += yh[i+8];
         }
 
-        device const uint16_t * sc = (device const uint16_t *)x[ib].scales + iq;
-        device const uint16_t * q1 = (device const uint16_t *)x[ib].qs + 16 * iq + 4 * ir;
-        device const half     * dh = &x[ib].d;
+    //    device const uint16_t * sc = (device const uint16_t *)x[ib].scales + iq;
+    //    device const uint16_t * q1 = (device const uint16_t *)x[ib].qs + 16 * iq + 4 * ir;
+    //    device const half     * dh = &x[ib].d;
+
+        device const uint4 * hp = (device const uint4 *) &x[ib];
+
+        device const uint16_t * q1 =
+                (device const uint16_t *)x[ib].qs +
+                (16 * (int) iq + 4 * (int) ir);
+        const ushort shs = 16*iq;        
 
         for (short row = 0; row < nr0; row++) {
-            sc16[0] = sc[0] & kmask1;
-            sc16[1] = sc[2] & kmask1;
-            sc16[2] = ((sc[4] >> 0) & kmask2) | ((sc[0] & kmask3) >> 2);
-            sc16[3] = ((sc[4] >> 4) & kmask2) | ((sc[2] & kmask3) >> 2);
+            const uint4  hdr = *hp;
+            const half2  dm  = as_type<half2>(hdr.x);
 
-            device const uint16_t * q2 = q1 + 32;
+            const uint16_t s0 = (uint16_t) (hdr.y >> shs);
+            const uint16_t s2 = (uint16_t) (hdr.z >> shs);
+            const uint16_t s4 = (uint16_t) (hdr.w >> shs);
+            sc16[0] = s0 & kmask1;
+            sc16[1] = s2 & kmask1;
+            sc16[2] = ((s4 >> 0) & kmask2) | ((s0 & kmask3) >> 2);
+            sc16[3] = ((s4 >> 4) & kmask2) | ((s2 & kmask3) >> 2);
+
+            const ushort4 qv1 = *(device const ushort4 *)(q1);
+            const ushort4 qv2 = *(device const ushort4 *)(q1 + 32);
 
             float4 acc1 = {0.f, 0.f, 0.f, 0.f};
             float4 acc2 = {0.f, 0.f, 0.f, 0.f};
 
             FOR_UNROLL (short i = 0; i < 4; ++i) {
-                acc1[0] += yl[2*i + 0] * (q1[i] & 0x000F);
-                acc1[1] += yl[2*i + 1] * (q1[i] & 0x0F00);
-                acc1[2] += yl[2*i + 8] * (q1[i] & 0x00F0);
-                acc1[3] += yl[2*i + 9] * (q1[i] & 0xF000);
-                acc2[0] += yh[2*i + 0] * (q2[i] & 0x000F);
-                acc2[1] += yh[2*i + 1] * (q2[i] & 0x0F00);
-                acc2[2] += yh[2*i + 8] * (q2[i] & 0x00F0);
-                acc2[3] += yh[2*i + 9] * (q2[i] & 0xF000);
+                acc1[0] += yl[2*i + 0] * (qv1[i] & 0x000F);
+                acc1[1] += yl[2*i + 1] * (qv1[i] & 0x0F00);
+                acc1[2] += yl[2*i + 8] * (qv1[i] & 0x00F0);
+                acc1[3] += yl[2*i + 9] * (qv1[i] & 0xF000);
+                acc2[0] += yh[2*i + 0] * (qv2[i] & 0x000F);
+                acc2[1] += yh[2*i + 1] * (qv2[i] & 0x0F00);
+                acc2[2] += yh[2*i + 8] * (qv2[i] & 0x00F0);
+                acc2[3] += yh[2*i + 9] * (qv2[i] & 0xF000);
             }
 
-            sumf[row] += dh[0] * ((acc1[0] + 1.f/256.f * acc1[1]) * sc8[0] +
+            sumf[row] += dm[0] * ((acc1[0] + 1.f/256.f * acc1[1]) * sc8[0] +
                                   (acc1[2] + 1.f/256.f * acc1[3]) * sc8[1] * 1.f/16.f +
                                   (acc2[0] + 1.f/256.f * acc2[1]) * sc8[4] +
                                   (acc2[2] + 1.f/256.f * acc2[3]) * sc8[5] * 1.f/16.f) -
-                         dh[1] * (sumy[0] * sc8[2] + sumy[1] * sc8[3] + sumy[2] * sc8[6] + sumy[3] * sc8[7]);
+                         dm[1] * (sumy[0] * sc8[2] + sumy[1] * sc8[3] + sumy[2] * sc8[6] + sumy[3] * sc8[7]);
 
             q1 += args.nb01/2;
-            sc += args.nb01/2;
-            dh += args.nb01/2;
+            hp  = (device const uint4 *) ((device const char *) hp + args.nb01);
         }
 
         y4 += GB * QK_K;
@@ -1623,8 +1638,16 @@ void kernel_mul_mv_q4_K_f32_impl(
     device float * dst_f32 = (device float *) dst + (int64_t)im*args.ne0*args.ne1 + (int64_t)r1*args.ne0;
 
     for (int row = 0; row < nr0 && first_row + row < args.ne0; ++row) {
-        float sum_all = simd_sum(sumf[row]);
-        if (tiisg == 0) {
+        float sum_all;
+        if (NSPLIT == 1) {
+            sum_all = simd_sum(sumf[row]);
+        } else {
+            sum_all = sumf[row];
+            for (ushort o = 1; o < GB*8; o <<= 1) {
+                sum_all += simd_shuffle_xor(sum_all, o);
+            }
+        }
+        if (tiisg % (GB*8) == 0) {
             dst_f32[first_row + row] = sum_all;
         }
     }

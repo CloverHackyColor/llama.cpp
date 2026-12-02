@@ -1649,7 +1649,11 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
     const bool has_simdgroup_reduction = dev->props.has_simdgroup_reduction;
     const bool has_bfloat              = dev->props.has_bfloat;
     const bool has_wave64_decode       = dev->props.wave64_decode;
-    const bool has_mul_mat_reduction = has_simdgroup_reduction || has_wave64_decode;
+
+
+ //   const bool has_mul_mat_reduction = has_simdgroup_reduction || wave64_mul_mat;
+ //   const bool has_mul_mat_reduction = has_simdgroup_reduction || has_wave64_decode;
+    bool has_mul_mat_reduction = has_simdgroup_reduction;
 
     if (!has_bfloat) {
       bool bf16 = op->type == GGML_TYPE_BF16;
@@ -2037,25 +2041,35 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             return has_simdgroup_reduction && op->src[2]->ne[0] % 32 == 0;
         case GGML_OP_SOLVE_TRI:
             return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_F32;
-        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT: {
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_bfloat)) {
                 return false;
             }
+            const bool wave64_mul_mat =
+                has_wave64_decode &&
+                op->src[0] != NULL &&
+                op->src[0]->type == GGML_TYPE_Q4_K;
+
+            has_mul_mat_reduction =
+                has_simdgroup_reduction || wave64_mul_mat;
+
             // the FWHT kernels read an F16 source directly; every other F16 src1 path
             // still goes through ggml_metal_supports_mul_mat_op
-            if (op->src[0]->type == GGML_TYPE_F32 && op->src[1]->type == GGML_TYPE_F16 &&
+            if (op->src[0]->type == GGML_TYPE_F32 &&
+                op->src[1]->type == GGML_TYPE_F16 &&
                 ggml_metal_op_mul_mat_use_fwht(op, dev->props.max_theadgroup_memory_size)) {
                 return has_simdgroup_reduction;
             }
             return ggml_metal_supports_mul_mat_op(
                     has_mul_mat_reduction, op, true,
                     ggml_metal_op_mul_mat_use_mm(op, has_simdgroup_mm));
+        }
         case GGML_OP_MUL_MAT_ID:
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_bfloat)) {
                 return false;
             }
             return ggml_metal_supports_mul_mat_op(
-                    has_mul_mat_reduction, op, false,
+                    has_simdgroup_reduction, op, false,
                     ggml_metal_op_mul_mat_id_use_mm(op, has_simdgroup_mm));
         case GGML_OP_SET:
         case GGML_OP_CPY:

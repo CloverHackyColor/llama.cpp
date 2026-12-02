@@ -1311,12 +1311,12 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
-    if (tsrc0 == GGML_TYPE_Q4_K) {
-        GGML_LOG_INFO(
-            "%s: requested %s, cache=%s\n",
-            __func__, name, res.pipeline ? "HIT" : "MISS"
-        );
-    }
+    // if (tsrc0 == GGML_TYPE_Q4_K) {
+    //     GGML_LOG_INFO(
+    //         "%s: requested %s, cache=%s\n",
+    //         __func__, name, res.pipeline ? "HIT" : "MISS"
+    //     );
+    // }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
