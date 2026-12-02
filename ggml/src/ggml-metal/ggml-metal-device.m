@@ -1231,6 +1231,12 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                                 __func__, dev->props.simd_width);
                 }
 
+                dev->props.wave64_decode = dev->props.simd_width == 64;
+
+                GGML_LOG_INFO("%s: wave64 decode = %s\n",
+                            __func__,
+                            dev->props.wave64_decode ? "true" : "false");
+
                 // note: disable the tensor API by default for old chips because with the current implementation it is not useful
                 // - M2 Ultra:   ~5% slower
                 // - M4, M4 Max: no significant difference
@@ -1642,6 +1648,8 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
     const bool has_simdgroup_mm        = dev->props.has_simdgroup_mm;
     const bool has_simdgroup_reduction = dev->props.has_simdgroup_reduction;
     const bool has_bfloat              = dev->props.has_bfloat;
+    const bool has_wave64_decode       = dev->props.wave64_decode;
+    const bool has_mul_mat_reduction = has_simdgroup_reduction || has_wave64_decode;
 
     if (!has_bfloat) {
       bool bf16 = op->type == GGML_TYPE_BF16;
@@ -2040,14 +2048,14 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
                 return has_simdgroup_reduction;
             }
             return ggml_metal_supports_mul_mat_op(
-                    has_simdgroup_reduction, op, true,
+                    has_mul_mat_reduction, op, true,
                     ggml_metal_op_mul_mat_use_mm(op, has_simdgroup_mm));
         case GGML_OP_MUL_MAT_ID:
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_bfloat)) {
                 return false;
             }
             return ggml_metal_supports_mul_mat_op(
-                    has_simdgroup_reduction, op, false,
+                    has_mul_mat_reduction, op, false,
                     ggml_metal_op_mul_mat_id_use_mm(op, has_simdgroup_mm));
         case GGML_OP_SET:
         case GGML_OP_CPY:

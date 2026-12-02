@@ -318,6 +318,7 @@ struct ggml_metal_device_props {
     enum ggml_metal_device_id device_id;
     int gpu_family;
     int simd_width;
+    bool wave64_decode;
 
     int op_offload_min_batch_size;
 };
