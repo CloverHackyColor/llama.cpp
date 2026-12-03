@@ -626,6 +626,39 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
 
     gsmpl->set_logits(ctx, idx);
 
+    //SI
+    const float * logits = llama_get_logits_ith(ctx, idx);
+    const int n_vocab = llama_vocab_n_tokens(
+        llama_model_get_vocab(llama_get_model(ctx))
+    );
+
+    if (logits) {
+        std::vector<std::pair<float, llama_token>> top;
+        top.reserve(n_vocab);
+
+        for (int i = 0; i < n_vocab; ++i) {
+            top.emplace_back(logits[i], i);
+        }
+
+        std::partial_sort(
+            top.begin(),
+            top.begin() + 5,
+            top.end(),
+            [](const auto & a, const auto & b) {
+                return a.first > b.first;
+            }
+        );
+
+        fprintf(stderr, "[DEBUG-LOGITS] idx=%d top5:", idx);
+
+        for (int i = 0; i < 5; ++i) {
+            fprintf(stderr, " %d:%.6f",
+                top[i].second, top[i].first);
+        }
+
+        fprintf(stderr, "\n");
+    }
+
     // Check if a backend sampler has already sampled a token in which case we
     // return that token id directly.
     {
