@@ -735,16 +735,16 @@ static int llama_graph_n_input_tensors(ggml_cgraph * gf) {
             }
         }
     }
-
-    for (const auto & [tensor, nodes] : users) {
-        GGML_ASSERT(tensor->op == GGML_OP_NONE);
-        for (const ggml_tensor * node : nodes) {
-            LLAMA_LOG_DEBUG("%s: input tensor '%32s' [%s, ne = { %5" PRId64 ", %5" PRId64 ", %5" PRId64 ", %5" PRId64 " }] is used by node '%s' (%s)\n",
-                    __func__, tensor->name, ggml_type_name(tensor->type),
-                    tensor->ne[0], tensor->ne[1], tensor->ne[2], tensor->ne[3],
-                    node->name, ggml_op_name(node->op));
-        }
-    }
+//SI
+    // for (const auto & [tensor, nodes] : users) {
+    //     GGML_ASSERT(tensor->op == GGML_OP_NONE);
+    //     for (const ggml_tensor * node : nodes) {
+    //         LLAMA_LOG_DEBUG("%s: input tensor '%32s' [%s, ne = { %5" PRId64 ", %5" PRId64 ", %5" PRId64 ", %5" PRId64 " }] is used by node '%s' (%s)\n",
+    //                 __func__, tensor->name, ggml_type_name(tensor->type),
+    //                 tensor->ne[0], tensor->ne[1], tensor->ne[2], tensor->ne[3],
+    //                 node->name, ggml_op_name(node->op));
+    //     }
+    // }
 
     return (int) users.size();
 }
@@ -752,8 +752,8 @@ static int llama_graph_n_input_tensors(ggml_cgraph * gf) {
 void llama_context::sched_new(const sched_params & params) {
     // reusing the scheduler avoids reallocating its buffers (incl. the compute buffers)
     if (sched && params.can_reuse(sched_params_cur)) {
-        LLAMA_LOG_DEBUG("%s: reusing scheduler: max_nodes = %zu (current max_nodes = %zu)\n",
-                __func__, params.max_nodes, sched_params_cur.max_nodes);
+        // LLAMA_LOG_DEBUG("%s: reusing scheduler: max_nodes = %zu (current max_nodes = %zu)\n",
+        //         __func__, params.max_nodes, sched_params_cur.max_nodes);
         return;
     }
 
@@ -773,7 +773,7 @@ void llama_context::sched_reserve() {
 
     sched_need_reserve = false;
 
-    LLAMA_LOG_INFO("%s: reserving ...\n", __func__);
+//    LLAMA_LOG_INFO("%s: reserving ...\n", __func__);
 
     synchronize();
 
@@ -803,7 +803,7 @@ void llama_context::sched_reserve() {
 
     llama_memory_context_ptr mctx;
     if (memory) {
-        LLAMA_LOG_DEBUG("%s: reserving full memory module\n", __func__);
+ //       LLAMA_LOG_DEBUG("%s: reserving full memory module\n", __func__);
         mctx = memory->init_full();
         if (!mctx) {
             throw std::runtime_error("failed to initialize memory module");
@@ -813,7 +813,7 @@ void llama_context::sched_reserve() {
     // avoid reserving graphs with zero outputs - assume one output per sequence
     const int n_outputs = n_seqs;
 
-    LLAMA_LOG_DEBUG("%s: worst-case: n_tokens = %d, n_seqs = %d, n_outputs = %d\n", __func__, n_tokens, n_seqs, n_outputs);
+ //   LLAMA_LOG_DEBUG("%s: worst-case: n_tokens = %d, n_seqs = %d, n_outputs = %d\n", __func__, n_tokens, n_seqs, n_outputs);
 
     resolve_fused_ops(mctx.get(), n_seqs);
 
@@ -917,20 +917,20 @@ void llama_context::sched_reserve() {
         const auto val = [diff](int v_pp, int v_tg) -> std::string {
             return diff ? format("%d / %d", v_pp, v_tg) : format("%d", v_pp);
         };
-
-        LLAMA_LOG_INFO("%s: graph%s: nodes = %s, splits = %s, input objects = %s, input tensors = %s\n",
-                __func__,
-                diff ? format(" (pp bs=%d, tg bs=%d)", n_tokens, n_seqs).c_str() : "",
-                val(n_nodes_pp, n_nodes_tg).c_str(),
-                val(n_splits_pp, n_splits_tg).c_str(),
-                val(n_inputs_pp, n_inputs_tg).c_str(),
-                val(n_input_tensors_pp, n_input_tensors_tg).c_str());
+//SI
+        // LLAMA_LOG_INFO("%s: graph%s: nodes = %s, splits = %s, input objects = %s, input tensors = %s\n",
+        //         __func__,
+        //         diff ? format(" (pp bs=%d, tg bs=%d)", n_tokens, n_seqs).c_str() : "",
+        //         val(n_nodes_pp, n_nodes_tg).c_str(),
+        //         val(n_splits_pp, n_splits_tg).c_str(),
+        //         val(n_inputs_pp, n_inputs_tg).c_str(),
+        //         val(n_input_tensors_pp, n_input_tensors_tg).c_str());
     }
 
     const int64_t t_end_us = ggml_time_us();
 
-    LLAMA_LOG_INFO("%s: reserve took %.2f ms, sched copies = %d\n",
-            __func__, (t_end_us - t_start_us)/1000.0, ggml_backend_sched_get_n_copies(sched.get()));
+    // LLAMA_LOG_INFO("%s: reserve took %.2f ms, sched copies = %d\n",
+    //         __func__, (t_end_us - t_start_us)/1000.0, ggml_backend_sched_get_n_copies(sched.get()));
 }
 
 void llama_context::synchronize() {
