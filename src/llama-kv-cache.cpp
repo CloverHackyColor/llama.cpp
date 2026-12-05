@@ -169,7 +169,8 @@ llama_kv_cache::llama_kv_cache(
         }
 
         if (filter && !filter(il)) {
-            LLAMA_LOG_DEBUG("%s: layer %3d: filtered\n", __func__, il);
+   //SI         
+  //          LLAMA_LOG_DEBUG("%s: layer %3d: filtered\n", __func__, il);
             continue;
         }
 

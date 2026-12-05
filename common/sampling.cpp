@@ -649,14 +649,14 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
             }
         );
 
-        fprintf(stderr, "[DEBUG-LOGITS] idx=%d top5:", idx);
+     //   fprintf(stderr, "[DEBUG-LOGITS] idx=%d top5:", idx);
 
-        for (int i = 0; i < 5; ++i) {
-            fprintf(stderr, " %d:%.6f",
-                top[i].second, top[i].first);
-        }
+        // for (int i = 0; i < 5; ++i) {
+        //     fprintf(stderr, " %d:%.6f",
+        //         top[i].second, top[i].first);
+        // }
 
-        fprintf(stderr, "\n");
+        // fprintf(stderr, "\n");
     }
 
     // Check if a backend sampler has already sampled a token in which case we
