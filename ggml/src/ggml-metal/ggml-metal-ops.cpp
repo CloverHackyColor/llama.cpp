@@ -6362,7 +6362,7 @@ static void ggml_metal_op_top_k_radix(ggml_metal_op_t ctx, int idx) {
 
     // one workgroup per row; radix-select the k-th largest value
     //const int nth = std::min(1024, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
-    const int simd_width = ggml_metal_pipeline_thread_execution_width(pipeline);
+    //const int simd_width = ggml_metal_pipeline_thread_execution_width(pipeline);
     const int nth = std::min(1024, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
 
     // GGML_LOG_INFO(
