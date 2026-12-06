@@ -2715,10 +2715,10 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
 
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
-    const auto * props =
-        ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
+    //const auto * props =
+    //    ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
 
-    const int simd_width = props->simd_width;
+    //const int simd_width = props->simd_width;
 
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
 
@@ -2736,9 +2736,9 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
     const int nr0 = pipeline.nr0;
     const int nr1 = pipeline.nr1;
     const int nsg = pipeline.nsg;
-    const int threads_x = op->src[0]->type == GGML_TYPE_Q4_K
-        ? ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width
-        : 32;  
+    // const int threads_x = op->src[0]->type == GGML_TYPE_Q4_K
+    //     ? ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width
+    //     : 32;  
 
     const size_t smem = pipeline.smem;
 
@@ -3388,7 +3388,7 @@ bool ggml_metal_op_flash_attn_ext_use_vec(const ggml_tensor * op) {
     assert(op->op == GGML_OP_FLASH_ATTN_EXT);
 
     const int64_t ne00 = op->src[0]->ne[0]; // head size
-    const int64_t ne01 = op->src[0]->ne[1]; // batch size
+    //const int64_t ne01 = op->src[0]->ne[1]; // batch size
 
     // use vec kernel if the batch size is small and if the head size is supported.
     // The batch limit is a correctness boundary, not a tuning choice: with `ne01 < 20` removed, test-backend-ops reports 1171 of 4116 FLASH_ATTN_EXT cases failing (nb=75 alone is 1018 of them), so the kernel is not validated beyond small batches. See "What is not done".
@@ -6361,7 +6361,14 @@ static void ggml_metal_op_top_k_radix(ggml_metal_op_t ctx, int idx) {
     auto pipeline = ggml_metal_library_get_pipeline_top_k_radix(lib, op);
 
     // one workgroup per row; radix-select the k-th largest value
+    //const int nth = std::min(1024, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
+    const int simd_width = ggml_metal_pipeline_thread_execution_width(pipeline);
     const int nth = std::min(1024, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
+
+    // GGML_LOG_INFO(
+    //     "TOP_K_RADIX: ne00=%d top_k=%d nth=%d simd_width=%d\n",
+    //     ne00, (int) op->ne[0], nth, simd_width
+    // );
 
     ggml_metal_kargs_top_k args = {
         /*.ne00  =*/ ne00,

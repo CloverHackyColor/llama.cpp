@@ -2301,6 +2301,19 @@ llama_batch_ext * common_batch::get_sub_batch(int32_t off, int32_t n) {
 
         int32_t idx;
         if (t.id != LLAMA_TOKEN_NULL) {
+
+            if (t.id < 0 || t.id >= 248320) {
+                COM_ERR("INVALID BATCH TOKEN: id=%d i=%d off=%d n=%d size=%d seq=%d pos=%d embd_row=%d\n",
+                    t.id, i, off, n, size(), t.seq_id, t.pos[0], t.embd_row);
+
+                for (int32_t k = std::max(off, i - 3);
+                    k < std::min(off + n, i + 4); ++k) {
+                    const token & x = tokens[k];
+
+                    COM_ERR("  tokens[%d]: id=%d seq=%d pos=%d embd_row=%d\n",
+                        k, x.id, x.seq_id, x.pos[0], x.embd_row);
+                }
+            }
             idx = llama_batch_ext_add_token(res, t.seq_id, t.id);
             if (idx < 0) {
                 GGML_ABORT("%s: failed to add token %d at index %d (error %d, n = %d)\n", __func__, t.id, i, idx, n);

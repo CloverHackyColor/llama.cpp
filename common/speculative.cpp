@@ -411,6 +411,17 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
 
                 const auto * cur_p = common_sampler_get_candidates(smpl, true);
 
+                const int32_t n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(ctx_dft)));
+
+                if (id_sampled < 0 || id_sampled >= n_vocab ||
+                    cur_p->size == 0 ||
+                    cur_p->data[0].id < 0 || cur_p->data[0].id >= n_vocab) {
+                    SPC_ERR("MTP INVALID SAMPLE: seq=%d step=%d sampled=%d candidates=%d top0=%d p0=%f\n",
+                            seq_id, i, id_sampled, (int) cur_p->size,
+                            cur_p->size ? cur_p->data[0].id : -1,
+                            cur_p->size ? cur_p->data[0].p : -1.0f);
+                }
+
                 for (int k = 0; k < std::min(3, (int) cur_p->size); ++k) {
                     SPC_DBG(" - seq_id %d, draft candidate %3d, pos %3d: %6d (%8.3f) '%s'\n",
                             seq_id, k, i, cur_p->data[k].id, cur_p->data[k].p,
@@ -825,6 +836,11 @@ struct common_speculative_impl_draft_eagle3 : public common_speculative_impl {
             common_sampler_reset(smpls[seq_id].get());
 
             llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, pending_pos_last[seq_id], -1);
+
+            if (dp.id_last < 0 || dp.id_last >= llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(ctx_dft)))) {
+                SPC_ERR("MTP INVALID dp.id_last=%d seq=%d pos0=%d\n",
+                        dp.id_last, seq_id, dp.pos0);
+            }
 
             const int32_t idx = batch.add(dp.id_last, pending_pos_last[seq_id], seq_id, true);
             batch.set_embd(idx, { pending_g_last[seq_id].data(), 1, (size_t) n_embd_dec });
@@ -2017,8 +2033,14 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 backend_chains[seq_id] = chain;
             }
         }
-
-        is_mem_shared = llama_get_ctx_other(ctx_dft) == ctx_tgt;
+//SI from tosh
+        // only the Gemma 4 assistant shares the target's memory; a qwen4exp head that borrows
+        // its target's embeddings still keeps its own cache
+        char arch[64] = {0};
+        llama_model_meta_val_str(llama_get_model(ctx_dft), "general.architecture", arch, sizeof(arch));
+      
+     //   is_mem_shared = llama_get_ctx_other(ctx_dft) == ctx_tgt;
+        is_mem_shared = llama_get_ctx_other(ctx_dft) == ctx_tgt && std::strcmp(arch, "gemma4-assistant") == 0;
         chain_heads   = n_mtp_layers > 1 && !is_mem_shared;
 
         llama_set_embeddings_nextn(ctx_tgt, true, /*masked*/ is_mem_shared);
@@ -2048,7 +2070,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
         // shared memory and chained heads keep the host rows
         if (!is_mem_shared && !chain_heads) {
-            dev_rows = llama_set_embeddings_nextn_dev(ctx_tgt, true) && llama_set_ctx_state_src(ctx_dft, ctx_tgt);
+    //        dev_rows = llama_set_embeddings_nextn_dev(ctx_tgt, true) && llama_set_ctx_state_src(ctx_dft, ctx_tgt);
+            dev_rows = false;   
             if (!dev_rows) {
                 llama_set_ctx_state_src(ctx_dft, nullptr);
                 llama_set_embeddings_nextn_dev(ctx_tgt, false);
