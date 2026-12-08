@@ -924,6 +924,9 @@ void ggml_metal_encoder_end_encoding(ggml_metal_encoder_t encoder) {
     [encoder->obj endEncoding];
 }
 
+#define GGML_METAL_STAGE_SLOTS 16
+#define GGML_METAL_STAGE_BUF_MAX ((size_t) 16 * 1024 * 1024)
+
 struct ggml_metal_device {
     id<MTLDevice> mtl_device;
 
@@ -943,7 +946,97 @@ struct ggml_metal_device {
 
     // virtual address for GPU memory allocations
     atomic_uintptr_t addr_virt;
+
+        // Reusable host-to-device staging buffers.
+    NSLock * stage_lock;
+    id<MTLBuffer> stage_set_bufs[GGML_METAL_STAGE_SLOTS];
+    id<MTLCommandBuffer> stage_set_cmds[GGML_METAL_STAGE_SLOTS];
+    int stage_set_cur;
 };
+
+static bool ggml_metal_device_stage_set_begin(
+        ggml_metal_device_t dev,
+        size_t size,
+        int * slot_out,
+        id<MTLBuffer> * stage_out) {
+    if (size == 0 || size > GGML_METAL_STAGE_BUF_MAX ||
+        dev->mtl_queue == nil || dev->stage_lock == nil) {
+        return false;
+    }
+
+    [dev->stage_lock lock];
+
+    const int slot = dev->stage_set_cur;
+    dev->stage_set_cur = (slot + 1) % GGML_METAL_STAGE_SLOTS;
+
+    // The previous upload using this slot must be complete before
+    // its staging buffer can be overwritten.
+    if (dev->stage_set_cmds[slot] != nil) {
+        [dev->stage_set_cmds[slot] waitUntilCompleted];
+        [dev->stage_set_cmds[slot] release];
+        dev->stage_set_cmds[slot] = nil;
+    }
+
+    id<MTLBuffer> stage = dev->stage_set_bufs[slot];
+
+    if (stage == nil || stage.length < size) {
+        [stage release];
+
+        stage = [dev->mtl_device
+            newBufferWithLength:MAX(size, (size_t) 256 * 1024)
+            options:MTLResourceStorageModeShared |
+                    MTLResourceCPUCacheModeWriteCombined];
+
+        dev->stage_set_bufs[slot] = stage;
+    }
+
+    if (stage == nil) {
+        [dev->stage_lock unlock];
+        return false;
+    }
+
+    *slot_out = slot;
+    *stage_out = stage;
+
+    // Lock intentionally remains held until stage_set_end().
+    return true;
+}
+
+static bool ggml_metal_device_stage_set_end(
+        ggml_metal_device_t dev,
+        int slot,
+        id<MTLCommandBuffer> cmd_buf) {
+    if (cmd_buf == nil) {
+        [dev->stage_lock unlock];
+        return false;
+    }
+
+    [cmd_buf commit];
+
+    // Keep the command buffer alive until this slot is reused or drained.
+    dev->stage_set_cmds[slot] = [cmd_buf retain];
+
+    [dev->stage_lock unlock];
+    return true;
+}
+
+static void ggml_metal_device_upload_drain(ggml_metal_device_t dev) {
+    if (dev == NULL || dev->stage_lock == nil) {
+        return;
+    }
+
+    [dev->stage_lock lock];
+
+    for (int i = 0; i < GGML_METAL_STAGE_SLOTS; ++i) {
+        if (dev->stage_set_cmds[i] != nil) {
+            [dev->stage_set_cmds[i] waitUntilCompleted];
+            [dev->stage_set_cmds[i] release];
+            dev->stage_set_cmds[i] = nil;
+        }
+    }
+
+    [dev->stage_lock unlock];
+}
 
 //
 // MTLResidenceSet wrapper
@@ -1243,6 +1336,8 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                 dev->mtl_queue = [dev->mtl_device newCommandQueue];
                 if (dev->mtl_queue == nil) {
                     GGML_LOG_ERROR("%s: error: failed to create command queue\n", __func__);
+                } else {
+                    dev->stage_lock = [[NSLock alloc] init];
                 }
 
                 dev->addr_virt = 0x000000400ULL;
@@ -1547,6 +1642,22 @@ void ggml_metal_device_free(ggml_metal_device_t dev) {
 
         ggml_metal_library_free(dev->library);
         dev->library = NULL;
+
+        // Complete all staged uploads before releasing their buffers
+        // and the command queue.
+        ggml_metal_device_upload_drain(dev);
+
+        for (int i = 0; i < GGML_METAL_STAGE_SLOTS; ++i) {
+            if (dev->stage_set_bufs[i] != nil) {
+                [dev->stage_set_bufs[i] release];
+                dev->stage_set_bufs[i] = nil;
+            }
+        }
+
+        if (dev->stage_lock != nil) {
+            [dev->stage_lock release];
+            dev->stage_lock = nil;
+        }
 
         if (dev->mtl_queue) {
             [dev->mtl_queue release];
@@ -2701,34 +2812,79 @@ void ggml_metal_buffer_memset_tensor(ggml_metal_buffer_t buf, struct ggml_tensor
     }
 }
 
-void ggml_metal_buffer_set_tensor(ggml_metal_buffer_t buf, struct ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+void ggml_metal_buffer_set_tensor(
+        ggml_metal_buffer_t buf,
+        struct ggml_tensor * tensor,
+        const void * data,
+        size_t offset,
+        size_t size) {
+    if (size == 0) {
+        return;
+    }
+
     if (buf->is_shared) {
         memcpy((char *) tensor->data + offset, data, size);
         return;
     }
 
     @autoreleasepool {
-        // src
-        void * data_ptr = (void *)(uintptr_t) data; // "const cast" the src data
-        id<MTLBuffer> buf_src = [buf->dev->mtl_device newBufferWithBytesNoCopy:data_ptr
-                                                               length:size
-                                                              options:MTLResourceStorageModeShared
-                                                          deallocator:nil];
+        struct ggml_metal_buffer_id bid_dst =
+            ggml_metal_buffer_get_id(buf, tensor);
+        bid_dst.offs += offset;
+
+        // Preferred path: reusable staging buffer.
+        int slot = -1;
+        id<MTLBuffer> stage = nil;
+
+        if (ggml_metal_device_stage_set_begin(
+                buf->dev, size, &slot, &stage)) {
+            memcpy(stage.contents, data, size);
+
+            id<MTLCommandBuffer> cmd_buf =
+                [buf->dev->mtl_queue commandBuffer];
+
+            if (cmd_buf != nil) {
+                id<MTLBlitCommandEncoder> encoder =
+                    [cmd_buf blitCommandEncoder];
+
+                [encoder copyFromBuffer:stage
+                           sourceOffset:0
+                               toBuffer:bid_dst.metal
+                      destinationOffset:bid_dst.offs
+                                   size:size];
+
+                [encoder endEncoding];
+
+                ggml_metal_device_stage_set_end(
+                    buf->dev, slot, cmd_buf);
+                return;
+            }
+
+            // Command buffer creation failed. Release the slot lock
+            // and continue with the original implementation.
+            [buf->dev->stage_lock unlock];
+        }
+
+        // Fallback: original direct host-buffer wrapping path.
+        void * data_ptr = (void *)(uintptr_t) data;
+
+        id<MTLBuffer> buf_src =
+            [buf->dev->mtl_device newBufferWithBytesNoCopy:data_ptr
+                                                    length:size
+                                                   options:MTLResourceStorageModeShared
+                                               deallocator:nil];
 
         GGML_ASSERT(buf_src);
 
-        // dst
-        struct ggml_metal_buffer_id bid_dst = ggml_metal_buffer_get_id(buf, tensor);
-        bid_dst.offs += offset;
+        dispatch_semaphore_t completion_semaphore =
+            dispatch_semaphore_create(0);
 
-        // note: for experimentation purposes, here we use a semaphore to wait for the copy to complete
-        //       this is alternative to waitUntilCompleted, which should be faster, but don't seem to make much difference
-        dispatch_semaphore_t completion_semaphore = dispatch_semaphore_create(0);
-
-        id<MTLCommandBuffer> cmd_buf = [buf->dev->mtl_queue commandBufferWithUnretainedReferences];
+        id<MTLCommandBuffer> cmd_buf =
+            [buf->dev->mtl_queue commandBufferWithUnretainedReferences];
 
         {
-            id<MTLBlitCommandEncoder> encoder = [cmd_buf blitCommandEncoder];
+            id<MTLBlitCommandEncoder> encoder =
+                [cmd_buf blitCommandEncoder];
 
             [encoder copyFromBuffer:buf_src
                        sourceOffset:0
@@ -2740,19 +2896,16 @@ void ggml_metal_buffer_set_tensor(ggml_metal_buffer_t buf, struct ggml_tensor * 
         }
 
         [cmd_buf addCompletedHandler:^(id<MTLCommandBuffer> cb) {
-                             // TODO: can check for errors here
             GGML_UNUSED(cb);
-
             dispatch_semaphore_signal(completion_semaphore);
         }];
 
         [cmd_buf commit];
 
-        dispatch_semaphore_wait(completion_semaphore, DISPATCH_TIME_FOREVER);
+        dispatch_semaphore_wait(
+            completion_semaphore, DISPATCH_TIME_FOREVER);
+
         dispatch_release(completion_semaphore);
-
-        //[cmd_buf waitUntilCompleted];
-
         [buf_src release];
     }
 }
@@ -2842,27 +2995,96 @@ void ggml_metal_buffer_set_tensor_n(ggml_metal_buffer_t buf, struct ggml_tensor 
     }
 
     @autoreleasepool {
+        const size_t span = max_data - min_data;
+
+        // Preferred path: one staging buffer and one command buffer
+        // for the entire batch.
+        int slot = -1;
+        id<MTLBuffer> stage = nil;
+
+        if (ggml_metal_device_stage_set_begin(
+                buf->dev, span, &slot, &stage)) {
+            memcpy(stage.contents, (const void *) min_data, span);
+
+            id<MTLCommandBuffer> cmd_buf =
+                [buf->dev->mtl_queue commandBuffer];
+
+            if (cmd_buf != nil) {
+                id<MTLBlitCommandEncoder> encoder =
+                    [cmd_buf blitCommandEncoder];
+
+                for (size_t i = 0; i < n_tensors; i++) {
+                    if (sizes[i] == 0) {
+                        continue;
+                    }
+
+                    ggml_backend_buffer_t tensor_buf_ggml =
+                        tensors[i]->view_src
+                            ? tensors[i]->view_src->buffer
+                            : tensors[i]->buffer;
+
+                    ggml_metal_buffer_t tensor_buf =
+                        (ggml_metal_buffer_t) tensor_buf_ggml->context;
+
+                    struct ggml_metal_buffer_id bid_dst =
+                        ggml_metal_buffer_get_id(
+                            tensor_buf, tensors[i]);
+
+                    bid_dst.offs += offsets[i];
+
+                    [encoder copyFromBuffer:stage
+                               sourceOffset:(uintptr_t) data[i] - min_data
+                                   toBuffer:bid_dst.metal
+                          destinationOffset:bid_dst.offs
+                                       size:sizes[i]];
+                }
+
+                [encoder endEncoding];
+
+                ggml_metal_device_stage_set_end(
+                    buf->dev, slot, cmd_buf);
+                return;
+            }
+
+            // Command buffer creation failed.
+            [buf->dev->stage_lock unlock];
+        }
+
+        // Fallback: original direct host-buffer wrapping path.
         void * data_ptr = (void *) min_data;
-        id<MTLBuffer> buf_src = [buf->dev->mtl_device newBufferWithBytesNoCopy:data_ptr
-                                                               length:max_data - min_data
-                                                              options:MTLResourceStorageModeShared
-                                                          deallocator:nil];
+
+        id<MTLBuffer> buf_src =
+            [buf->dev->mtl_device newBufferWithBytesNoCopy:data_ptr
+                                                    length:span
+                                                   options:MTLResourceStorageModeShared
+                                               deallocator:nil];
 
         GGML_ASSERT(buf_src);
 
-        id<MTLCommandBuffer> cmd_buf = [buf->dev->mtl_queue commandBufferWithUnretainedReferences];
+        id<MTLCommandBuffer> cmd_buf =
+            [buf->dev->mtl_queue commandBufferWithUnretainedReferences];
 
         {
-            id<MTLBlitCommandEncoder> encoder = [cmd_buf blitCommandEncoder];
+            id<MTLBlitCommandEncoder> encoder =
+                [cmd_buf blitCommandEncoder];
 
             for (size_t i = 0; i < n_tensors; i++) {
                 if (sizes[i] == 0) {
                     continue;
                 }
 
-                ggml_backend_buffer_t tensor_buf_ggml = tensors[i]->view_src ? tensors[i]->view_src->buffer : tensors[i]->buffer;
-                ggml_metal_buffer_t tensor_buf = (ggml_metal_buffer_t) tensor_buf_ggml->context;
-                struct ggml_metal_buffer_id bid_dst = ggml_metal_buffer_get_id(tensor_buf, tensors[i]);
+                ggml_backend_buffer_t tensor_buf_ggml =
+                    tensors[i]->view_src
+                        ? tensors[i]->view_src->buffer
+                        : tensors[i]->buffer;
+
+                ggml_metal_buffer_t tensor_buf =
+                    (ggml_metal_buffer_t) tensor_buf_ggml->context;
+
+                struct ggml_metal_buffer_id bid_dst =
+                    ggml_metal_buffer_get_id(
+                        tensor_buf, tensors[i]);
+
                 bid_dst.offs += offsets[i];
 
                 [encoder copyFromBuffer:buf_src
