@@ -2846,7 +2846,11 @@ void ggml_metal_buffer_set_tensor(
             if (cmd_buf != nil) {
                 id<MTLBlitCommandEncoder> encoder =
                     [cmd_buf blitCommandEncoder];
-
+                if (encoder == nil) {
+                    [buf->dev->stage_lock unlock];
+                    // перейти к fallback
+                    return;
+                }
                 [encoder copyFromBuffer:stage
                            sourceOffset:0
                                toBuffer:bid_dst.metal
@@ -3004,7 +3008,19 @@ void ggml_metal_buffer_set_tensor_n(ggml_metal_buffer_t buf, struct ggml_tensor 
 
         if (ggml_metal_device_stage_set_begin(
                 buf->dev, span, &slot, &stage)) {
-            memcpy(stage.contents, (const void *) min_data, span);
+            //memcpy(stage.contents, (const void *) min_data, span);
+            for (size_t i = 0; i < n_tensors; i++) {
+                if (sizes[i] == 0) {
+                    continue;
+                }
+
+                const size_t src_offset = (uintptr_t) data[i] - min_data;
+
+                memcpy(
+                    (char *) stage.contents + src_offset,
+                    data[i],
+                    sizes[i]);
+            }
 
             id<MTLCommandBuffer> cmd_buf =
                 [buf->dev->mtl_queue commandBuffer];
