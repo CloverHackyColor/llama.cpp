@@ -1088,6 +1088,8 @@ static void ggml_metal_dummy_work(ggml_metal_device_t dev) {
 #endif
 
 ggml_metal_rsets_t ggml_metal_rsets_init(ggml_metal_device_t dev) {
+    (void) dev;
+
     ggml_metal_rsets_t res = calloc(1, sizeof(struct ggml_metal_rsets));
 
     res->lock = [[NSLock alloc] init];
@@ -2407,6 +2409,7 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             }
             if (!has_simdgroup_reduction) {
                 return dev->props.simd_width > 0 && ggml_metal_supports_mul_mat_wide(op);
+            }
 
             return ggml_metal_supports_mul_mat_op(
                     has_simdgroup_reduction, op, false,
