@@ -18,14 +18,6 @@
     float, \
     float
 
-#define FA_TYPES_F32 \
-    half, \
-    float, \
-    float, \
-    float, \
-    float, \
-    float
-
 typedef decltype(kernel_flash_attn_ext_vec<FA_TYPES, half4, 1, dequantize_f16_t4, half4, 1, dequantize_f16_t4, 128, 128, 4>) flash_attn_ext_vec_t;
 
 // baseline config (Q == 1): one instantiation per (dk,dv) for every simdgroup width.

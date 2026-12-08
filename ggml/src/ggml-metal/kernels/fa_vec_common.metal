@@ -15,6 +15,7 @@ constant int32_t FC_flash_attn_ext_vec_nwg  [[function_constant(FC_FLASH_ATTN_EX
 constant bool    FC_flash_attn_ext_vec_has_sparse [[function_constant(FC_FLASH_ATTN_EXT_VEC + 5)]];
 constant bool    FC_flash_attn_ext_vec_has_rows   [[function_constant(FC_FLASH_ATTN_EXT_VEC + 6)]];
 
+
 // NE (head elements per thread) for the baseline instantiation, derived from the simdgroup width so that one instantiation list serves every width: NL = N_SIMDWIDTH/NE lanes split the row over head blocks, so NL must divide both dk/4 and dv/4. Take the largest power-of-two NL that divides them, capped at the width. ggml_metal_tuning::fa_vec_baseline_ne mirrors this.
 #define FA_VEC_NL(DK, DV) (                                                              \
     (N_SIMDWIDTH >= 64 && ((DK)/4) % 64 == 0 && ((DV)/4) % 64 == 0) ? 64 :                \
@@ -47,6 +48,23 @@ constexpr short fa_vec_ne_base(short dk, short dv, short nw) {
     return nw; // fallback: NL = 1 (nothing larger divides both)
 }
 #define FA_VEC_NE(DK, DV) fa_vec_ne_base((short)(DK), (short)(DV), (short)N_SIMDWIDTH)
+
+
+template<typename T, typename block_q, void (*deq_t4)(device const block_q *, short, thread T &)>
+struct fa_vec_dequant {
+    static inline void apply(device const block_q * x, short il, thread T & reg, threadgroup const half * lut) {
+        (void) lut;
+        deq_t4(x, il, reg);
+    }
+};
+
+template<void (*deq_t4)(device const block_f8_e4m3 *, short, thread half4 &)>
+struct fa_vec_dequant<half4, block_f8_e4m3, deq_t4> {
+    static inline void apply(device const block_f8_e4m3 * x, short il, thread half4 & reg, threadgroup const half * lut) {
+        device const uint8_t * q = x->qs + 4*il;
+        reg = half4(lut[q[0]], lut[q[1]], lut[q[2]], lut[q[3]]);
+    }
+};
 
 
 template<
@@ -136,6 +154,13 @@ kernel void kernel_flash_attn_ext_vec(
         ? (threadgroup int *) (shmem_f16 + SMEM) + sgitg*C
         : nullptr;
 
+    constexpr bool use_f8_lut =
+        (is_same<kd4_t, block_f8_e4m3>::value && is_same<k_t, half>::value) ||
+        (is_same<vd4_t, block_f8_e4m3>::value && is_same<v_t, half>::value);
+
+    const int SMEM_SPIDX = (FC_flash_attn_ext_vec_has_sparse || FC_flash_attn_ext_vec_has_rows) ? 2*NSG*C : 0;
+    threadgroup half * f8_lut = use_f8_lut ? (shmem_f16 + SMEM + SMEM_SPIDX) : nullptr;
+
     // store the result for all queries in shared memory (the O matrix from the paper)
     so4 += tiisg;
 
@@ -182,6 +207,12 @@ kernel void kernel_flash_attn_ext_vec(
     // zero out shared memory SH
     for (short i = tiisg; i < SH/4; i += NW) {
         ss4[i] = (s4_t) 0.0f;
+    }
+
+    if (use_f8_lut) {
+        for (short i = sgitg*NW + tiisg; i < 256; i += NSG*NW) {
+            f8_lut[i] = f8_e4m3_to_fp16((uint8_t) i);
+        }
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -373,7 +404,7 @@ kernel void kernel_flash_attn_ext_vec(
                                 FOR_UNROLL (short ii = 0; ii < DK4/NL; ++ii) {
                                     const short i = ii*NL + tx;
 
-                                    deq_k_t4(pk + i/nl_k, i%nl_k, mk);
+                                    fa_vec_dequant<k4_t, kd4_t, deq_k_t4>::apply(pk + i/nl_k, i%nl_k, mk, f8_lut);
 
                                     FOR_UNROLL (short qq = 0; qq < Q; ++qq) {
                                         mqk[qq][cc] += dot((float4) mk, (float4) sq4[qq*PK4 + i]);
@@ -396,7 +427,7 @@ kernel void kernel_flash_attn_ext_vec(
                         FOR_UNROLL (short ii = 0; ii < DK4/NL; ++ii) {
                             const short i = ii*NL + tx;
 
-                            deq_k_t4(pk + i/nl_k, i%nl_k, mk);
+                            fa_vec_dequant<k4_t, kd4_t, deq_k_t4>::apply(pk + i/nl_k, i%nl_k, mk, f8_lut);
 
                             FOR_UNROLL (short qq = 0; qq < Q; ++qq) {
                                 mqk[qq][cc] += dot((float4) mk, (float4) sq4[qq*PK4 + i]);
@@ -519,7 +550,7 @@ kernel void kernel_flash_attn_ext_vec(
 
                                     v4_t mv;
 
-                                    deq_v_t4(pv4 + i/nl_v, i%nl_v, mv);
+                                    fa_vec_dequant<v4_t, vd4_t, deq_v_t4>::apply(pv4 + i/nl_v, i%nl_v, mv, f8_lut);
 
                                     FOR_UNROLL (short qq = 0; qq < Q; ++qq) {
                                         lo[qq][ii] += o4_t(float4(mv)*float4(ss[qq*C + cc*NE + ty]));
@@ -549,7 +580,7 @@ kernel void kernel_flash_attn_ext_vec(
                             const short i = ii*NL + tx;
 
                             v4_t mv;
-                            deq_v_t4(pv4 + i/nl_v, i%nl_v, mv);
+                            fa_vec_dequant<v4_t, vd4_t, deq_v_t4>::apply(pv4 + i/nl_v, i%nl_v, mv, f8_lut);
 
                             FOR_UNROLL (short qq = 0; qq < Q; ++qq) {
                                 lo[qq][ii] += o4_t(float4(mv)*float4(ss[qq*C + NE*cc + ty]));
