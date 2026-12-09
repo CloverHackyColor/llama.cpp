@@ -140,7 +140,9 @@ int ggml_metal_pipeline_thread_execution_width(
     X(FA_VEC_Q8_0,     fa_vec_q8_0)    \
     X(MUL_MV,          mul_mv)         \
     X(MUL_MV_MMA,      mul_mv_mma)     \
+    X(MUL_MV_W64,      mul_mv_w64)     \
     X(MUL_MM,          mul_mm)         \
+    X(MUL_MM_W64,      mul_mm_w64)     \
     X(MUL_MM_TENSOR,   mul_mm_tensor)  \
     X(QUANTIZE,        quantize)       \
     X(SOFTMAX,         softmax)        \
@@ -1306,7 +1308,7 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
             if (env_idx) {
                 device_index = atoi(env_idx);
             }
-            
+
             NSArray *devices = MTLCopyAllDevices();
 
             // select by name when requested - the index of an eGPU shifts when it is unplugged
@@ -1987,7 +1989,7 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
         }
       }
     }
-    
+
     switch (op->op) {
         case GGML_OP_SCALE:
             return ggml_is_contiguous_rows(op->src[0]) && (op->src[0]->type == GGML_TYPE_F32 || op->src[0]->type == GGML_TYPE_F16 || op->src[0]->type == GGML_TYPE_BF16);
