@@ -44,6 +44,7 @@ kernel void kernel_mul_mm(
         device       char * dst,
         threadgroup  char * shmem [[threadgroup(0)]],
         uint3  tgpig[[threadgroup_position_in_grid]],
+        uint3  tgpg [[threadgroups_per_grid]],
         ushort tiitg[[thread_index_in_threadgroup]],
         ushort sgitg[[simdgroup_index_in_threadgroup]]) {
 
@@ -77,8 +78,21 @@ kernel void kernel_mul_mm(
     }
 
     const int im = tgpig.z;
-    const int r0 = tgpig.y*NR0;
-    const int r1 = tgpig.x*NR1;
+
+    uint tg_x = tgpig.x;
+    uint tg_y = tgpig.y;
+
+    const uint blocks_x = tgpg.x;
+    const uint blocks_y = tgpg.y;
+
+    if (blocks_x > 1 && blocks_x < blocks_y) {
+        const uint lin = tgpig.y*blocks_x + tgpig.x;
+        tg_x = lin / blocks_y;
+        tg_y = lin % blocks_y;
+    }
+
+    const int r0 = tg_y*NR0;
+    const int r1 = tg_x*NR1;
 
     // if this block is of 64x32 shape or smaller
     const short nr0 = (args.ne0 - r0 < NR0) ? (args.ne0 - r0) : NR0;
