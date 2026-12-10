@@ -56,6 +56,12 @@ struct ggml_metal_pipeline_with_params {
 
     bool c4;
     bool cnt;
+
+    // lanes per simdgroup the dispatch asks for; 0 keeps the 32-lane default
+    int sgw;
+
+    // most threadgroups a dispatch launches, for kernels that walk row blocks; 0 is one per block
+    int ntg;
 };
 
 int ggml_metal_pipeline_max_theads_per_threadgroup(struct ggml_metal_pipeline_with_params pipeline);
@@ -314,8 +320,21 @@ struct ggml_metal_device_props {
 
     bool has_simdgroup_reduction;
     bool has_simdgroup_mm;
-    int  simd_width;      // real simdgroup width of the device
+    bool use_mm_manual;
     bool has_unified_memory;
+    // wave64 decode (experimental, opt-in): run the parameterized f16/q8_0 mat-vec
+    // kernels on the GPU for GCN/Vega instead of falling back to the CPU.
+    bool wave64_decode;
+
+    // Hardware SIMD-group width (threadExecutionWidth), probed at init.
+    // Apple Silicon and AMD RDNA report 32; AMD GCN/Vega report 64. The Metal
+    // kernels assume 32, so a non-32 width signals a wave64 device.
+    int simd_width;
+
+    // GCN before Vega reads a dword off a word boundary as the aligned one, so the mat-vec
+    // kernels take a pair of shorts there instead
+    bool needs_aligned_loads;
+
     bool has_bfloat;
     bool has_tensor;
     bool use_residency_sets;
@@ -323,8 +342,6 @@ struct ggml_metal_device_props {
 
     enum ggml_metal_device_id device_id;
     int gpu_family;
-  
-    bool wave64_decode;
 
     int op_offload_min_batch_size;
 };
