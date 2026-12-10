@@ -1027,7 +1027,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     const bool use_mm_manual = props_dev->use_mm_manual;
     //has_tensor && tsrc0 == GGML_TYPE_F16 && tsrc1 == GGML_TYPE_F16;
     const bool use_mm_double_buffer = use_mm_manual;
-
+    const bool prec_f32 = ggml_prec_get_src(op, 1) == GGML_PREC_F32 && tsrc1 == GGML_TYPE_F32;
 
     const bool bc_out = has_tensor
         ? (op->ne[0] % NRA != 0 || op->ne[1] % NRB != 0)
@@ -1043,10 +1043,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     // The 8x4 tile halves the simdgroups per threadgroup, so it needs enough tokens to keep
     // the GPU in threadgroups; below ~192 it loses (measured 8.7% at 64 tokens on q8_0).
-    static const int wide_floor_env = []() {
-        const char * s = TOSH_ENV("TOSH_MM_WIDE_FLOOR");
-        return s ? atoi(s) : 0;
-    }();
+    static const int wide_floor_env = 0;
 
     // the 64-token tile rounds the batch up, so a tail of 32 or fewer pays for a half-empty
     // group that this one covers exactly. Past 128 the padding is a smaller share and the
@@ -1056,13 +1053,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // The 192 bound was measured on 32 lanes. On 64 the tail path stops paying earlier: 128 gains
     // 1.8 to 3.6% between 130 and 160 tokens and is neutral elsewhere, while raising it costs 8%.
     // TOSH_MM_TAIL_MAX overrides it on either width.
-    static const int tail_max_env = []() {
-        const char * s = TOSH_ENV("TOSH_MM_TAIL_MAX");
-        return s ? atoi(s) : 0;
-    }();
+    static const int tail_max_env = 0;
 
     const int simd_width_tail = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width;
-    const int tail_max = tail_max_env ? tail_max_env : (simd_width_tail == 64 ? 128 : 192);
+    const int tail_max = (simd_width_tail == 64 ? 128 : 192);
 
     bool tail_32 = op->ne[1] < tail_max && (op->ne[1] % 64) >= 1 && (op->ne[1] % 64) <= 32;
     if (tail_32 && op->ne[1] > 128) {
@@ -1082,7 +1076,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // wave64 wants a far higher floor: between 288 and 384 the tile loses on two models,
     // and from 448 up it wins 4 to 6%
     const int simd_width = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width;
-    const bool wide_width_ok = simd_width != 64 || TOSH_ENV("TOSH_MM_WIDE_W64_DISABLE") == nullptr;
+    const bool wide_width_ok = true; //simd_width != 64 || TOSH_ENV("TOSH_MM_WIDE_W64_DISABLE") == nullptr;
     // Both floors were derived against the 32-lane tile. The 64-lane rewrite moved the
     // crossover, and it moved by a different amount per type, so each carries its own:
     // a single number would have to pick whom to hurt (q8_0 gains 3.7% where q4_K loses 3.1%).
@@ -1139,8 +1133,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
             case GGML_TYPE_Q3_K:
             case GGML_TYPE_Q4_K:
             case GGML_TYPE_Q5_K:
-            case GGML_TYPE_PQ2_0:
-            case GGML_TYPE_PTQ1_0: break;
+            //case GGML_TYPE_PQ2_0:
+            //case GGML_TYPE_PTQ1_0: break;
             // these leave the registers the 64 accumulators need; iq3_xxs, iq2_xs,
             // iq2_xxs and iq1_m do not, so they keep the narrow tile
 
@@ -1209,12 +1203,15 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
                     (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
 
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
-    const bool grad_bf16 = acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
-                           ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->has_bfloat &&
-                           tsrc1 == GGML_TYPE_F32 && (tsrc0 == GGML_TYPE_F32 || tsrc0 == GGML_TYPE_F16) &&
-                           !(wide && tsrc0 == GGML_TYPE_F32);
+    const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
+                        //    ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->has_bfloat &&
+                        //    tsrc1 == GGML_TYPE_F32 && (tsrc0 == GGML_TYPE_F32 || tsrc0 == GGML_TYPE_F16) &&
+                        //    !(wide && tsrc0 == GGML_TYPE_F32);
 
-
+    const bool prec_bf16 = props_dev->has_bfloat &&
+        ggml_prec_get_src(op, 1) == GGML_PREC_BF16 && tsrc1 == GGML_TYPE_F32 &&
+        tsrc0 != GGML_TYPE_BF16 && tsrc0 != GGML_TYPE_MXFP4 && tsrc0 != GGML_TYPE_NVFP4 && tsrc0 != GGML_TYPE_F8_E4M3;
+        
     // src0 in the operand type can wrap device memory directly, which requires aligned rows
     const bool direct = use_tensor &&
         (tsrc0 == GGML_TYPE_F16 || (tsrc0 == GGML_TYPE_BF16 && props_dev->has_bfloat)) &&
@@ -1235,8 +1232,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     }
     // measured on 32 lanes only; the 64-lane tile lives in its own kernel
     const bool uniform_scale = (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K) && wide && !w64 &&
-                               use_mm_manual && !has_tensor && simd_width == 32 &&
-                               TOSH_ENV("TOSH_MM_UNIFORM_SCALE_DISABLE") == nullptr;
+                               use_mm_manual && !has_tensor && simd_width == 32;
 
 //    snprintf(name, 256, "%s_bci=%d_bco=%d_ne12=%d_ne13=%d_r2=%d_r3=%d",
 //             base, bc_inp, bc_out, ne12, ne13, r2, r3);

@@ -57,7 +57,9 @@ set(METALLIB_KERNEL_SOURCES
     kernels/fa_vec_q8_0.metal
     kernels/mul_mv.metal
     kernels/mul_mv_mma.metal
+    kernels/mul_mv_w64.metal
     kernels/mul_mm.metal
+    kernels/mul_mm_w64.metal
     kernels/mul_mm_tensor.metal
     kernels/quantize.metal
     kernels/softmax.metal

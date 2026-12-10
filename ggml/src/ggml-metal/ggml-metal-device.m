@@ -731,6 +731,8 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline(ggml_meta
         /*.smem     =*/ 0,
         /*.c4       =*/ false,
         /*.cnt      =*/ false,
+        /*.sgw      =*/ 0,
+        /*.ntg      =*/ 0,
     };
 
     res.pipeline = ggml_metal_pipelines_get(lib->pipelines, name);
@@ -1357,7 +1359,10 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
 
                 dev->props.has_simdgroup_reduction  = [dev->mtl_device supportsFamily:MTLGPUFamilyApple7];
                 dev->props.has_simdgroup_reduction |= [dev->mtl_device supportsFamily:MTLGPUFamilyMetal3_GGML];
-
+                // macOS 12 has no Metal3 family, but AMD cards already reduce across a simdgroup on Mac2
+                if (strstr(dev->mtl_device.name.UTF8String, "AMD") != NULL) {
+                    dev->props.has_simdgroup_reduction |= [dev->mtl_device supportsFamily:MTLGPUFamilyMac2];
+                }
                 dev->props.has_simdgroup_mm = [dev->mtl_device supportsFamily:MTLGPUFamilyApple7];
 
                 dev->props.simd_width = ggml_metal_device_probe_simd_width(dev->mtl_device);
@@ -1374,7 +1379,7 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                     dev->props.has_tensor = false;
                 }
 
-                dev->props.simd_width = 32; // safe default
+                //dev->props.simd_width = 32; // safe default
                 {
                     NSError * probe_err = nil;
                     id<MTLLibrary> probe_lib = [dev->mtl_device newLibraryWithSource:
@@ -1415,6 +1420,16 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                 GGML_LOG_INFO("%s: wave64 decode = %s\n",
                             __func__,
                             dev->props.wave64_decode ? "true" : "false");
+
+                const bool is_wave64 =
+                    dev->props.simd_width != 32 &&
+                    ![dev->mtl_device supportsFamily:MTLGPUFamilyApple1];
+                if (is_wave64) {
+                    fprintf(stderr, "ggml_metal: wave64 mode (SIMD width %d): GPU prefill matmul, "
+                                    "CPU decode/reductions for correct output\n",
+                            dev->props.simd_width);
+                    dev->props.has_simdgroup_reduction = false;
+                }            
 
                 // note: disable the tensor API by default for old chips because with the current implementation it is not useful
                 // - M2 Ultra:   ~5% slower
@@ -1617,6 +1632,13 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
                         }
                     }
                 }
+
+                // Manual tiled mul_mm replaces the missing simdgroup-matrix path on AMD.
+                // wave32 gates on simdgroup reduction; wave64 uses the same wave-agnostic kernel.
+                dev->props.use_mm_manual =
+                    !dev->props.has_simdgroup_mm &&
+                    ![dev->mtl_device supportsFamily:MTLGPUFamilyApple1] &&
+                    (dev->props.simd_width == 32 ? dev->props.has_simdgroup_reduction : is_wave64);
 
                 GGML_LOG_INFO("%s: simdgroup reduction   = %s\n", __func__, dev->props.has_simdgroup_reduction ? "true" : "false");
                 GGML_LOG_INFO("%s: simdgroup matrix mul. = %s\n", __func__, dev->props.has_simdgroup_mm        ? "true" : "false");
