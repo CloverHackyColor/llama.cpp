@@ -1008,10 +1008,16 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_mma(ggml_
     return res;
 }
 
+static int once2 = 0;
 ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_metal_library_t lib, const ggml_tensor * op
 ) {
     char base[256];
     char name[256];
+
+    if (!once2) {
+        fprintf(stderr, "\n*** ENTER get_pipeline_mul_mm ***\n");
+        fflush(stderr);
+    }
 
     const ggml_type tsrc0 = op->src[0]->type;
     const ggml_type tsrc1 = op->src[1]->type;
@@ -1219,7 +1225,22 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     const char * infix = direct ? "_tensor_direct" : (use_tensor ? "_tensor" : "");
     const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
-
+if (!once2) {
+    fprintf(stderr,
+        "[MW-CHECK] simd=%d manual=%d tensor=%d "
+        "wide=%d mw_rows=%d w64=%d mw=%d "
+        "src0=%s src1=%s op=%s "
+        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+        simd_width, use_mm_manual, has_tensor,
+        wide, mw_rows, w64, mw,
+        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+        ggml_type_name(op->type),
+        (long long) op->src[0]->ne[0],
+        op->src[0]->nb[1],
+        (long long) op->ne[0],
+        (long long) op->ne[1], bc_inp);
+    fflush(stderr);
+}
     if (mw) {
         snprintf(base, 256, tsrc0 == GGML_TYPE_Q4_K ? "kernel_mul_mm_mw" : "kernel_mul_mm_mw6");
     } else {
@@ -1239,6 +1260,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     snprintf(name, 256, "%s_bci=%d_bco=%d_ne12=%d_ne13=%d_r2=%d_r3=%d_mm=%d_db=%d_af=%d_us=%d",
              base, bc_inp, bc_out, ne12, ne13, r2, r3, use_mm_manual + 2*narrow, use_mm_double_buffer, acc_f32, uniform_scale);
 
+
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     if (!res.pipeline && mw) {
         // kernel_mul_mm_mw takes no function constants: its tile, staging and accumulation
@@ -1246,6 +1268,14 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
         ggml_metal_cv_t cv = ggml_metal_cv_init();
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
         ggml_metal_cv_free(cv);
+    }
+
+    if (!once2) {
+        fprintf(stderr,
+            "[MW-PIPELINE] base=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+            base, (void *) res.pipeline,
+            res.nr0, res.nr1, res.nsg, res.smem);
+        fflush(stderr);
     }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
@@ -1284,7 +1314,13 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
         res.smem = 8192;
         res.sgw  = 64;
         res.nsg  = 1;
-
+    if (!once2++) {
+        fprintf(stderr,
+            "[MW-PIPELINE-NEXT] name=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+            name, (void *) res.pipeline,
+            res.nr0, res.nr1, res.nsg, res.smem);
+        fflush(stderr);
+    }
         return res;
     } else {
         res.nr0 = 64;
@@ -1295,6 +1331,13 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
         if (tsrc0 == GGML_TYPE_F8_E4M3 && !prec_f32) {
             res.smem += 256*sizeof(uint16_t);
         }
+    }
+    if (!once2++) {
+        fprintf(stderr,
+            "[MW-PIPELINE-NOT-MW] name=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+            name, (void *) res.pipeline,
+            res.nr0, res.nr1, res.nsg, res.smem);
+        fflush(stderr);
     }
 
     res.nsg = (!has_tensor && use_mm_manual) ? ((wide || narrow) ? 4 : 8) : N_MM_SIMD_GROUP_X * N_MM_SIMD_GROUP_Y;

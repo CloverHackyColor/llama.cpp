@@ -2896,13 +2896,17 @@ static bool ggml_metal_op_mul_mat_tiled_ok(const ggml_tensor * op) {
 }
 
 //int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {    ggml_tensor * op = ctx->node(idx);
-
+static int once = 0;
 static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
 
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
-
+    //SI
+    if (!once) {
+        fprintf(stderr, "%s: op=%s\n", __func__, ggml_op_name(op->op));
+        fflush(stderr);
+    }
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
 
     if (ggml_metal_op_mul_mat_use_fwht(op, props_dev->max_theadgroup_memory_size)) {
@@ -2927,7 +2931,20 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
 
     const int16_t r2 = ne12/ne02;
     const int16_t r3 = ne13/ne03;
-
+if (!once) {
+    fprintf(stderr,
+        "[MUL-MAT-ROUTE] src0=%s src1=%s "
+        "ne00=%lld ne01=%lld ne11=%lld "
+        "simdgroup_mm=%d use_mm=%d\n",
+        ggml_type_name(op->src[0]->type),
+        ggml_type_name(op->src[1]->type),
+        (long long) ne00,
+        (long long) ne01,
+        (long long) ne11,
+        props_dev->has_simdgroup_mm,
+        ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm));
+    fflush(stderr);
+}
     // first try to use small-batch mat-mv kernels
     // these should be efficient for BS [2, ~8]
     if (op->src[1]->type == GGML_TYPE_F32 && (ne00%128 == 0) &&
@@ -2978,7 +2995,20 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
         } else {
             nxpsg = 4;
         }
-
+if (!once) {
+    fprintf(stderr,
+        "[MUL-MAT-MV] src0=%s src1=%s "
+        "ne00=%lld ne01=%lld ne11=%lld "
+        "nsg=%d nxpsg=%d\n",
+        ggml_type_name(op->src[0]->type),
+        ggml_type_name(op->src[1]->type),
+        (long long) ne00,
+        (long long) ne01,
+        (long long) ne11,
+        nsg,
+        nxpsg);
+    fflush(stderr);
+}
         const int16_t nypsg  = (props_dev->simd_width > 0 ? props_dev->simd_width : 32)/nxpsg; // num threads along col per simdgroup (i.e. a simdgroup processes that many src0 rows at a time)
         const int16_t r0ptg  = nypsg*nsg;         // num src0 rows per threadgroup
               int16_t r1ptg  = 4;                 // num src1 rows per threadgroup
@@ -3030,8 +3060,20 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
         ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         3);
 
         ggml_metal_encoder_dispatch_threadgroups(enc, ((ne01 + r0ptg - 1)/r0ptg), ((ne11 + r1ptg - 1)/r1ptg), ne12*ne13, props_dev->simd_width, nsg, 1);
-    } else if (ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm)) {
-        //GGML_LOG_INFO("matrix: ne00 = %6d, ne01 = %6d, ne02 = %6d, ne11 = %6d, ne12 = %6d\n", ne00, ne01, ne02, ne11, ne12);
+    } else if (
+            ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm) ||
+            (
+                props_dev->use_mm_manual &&
+                !ggml_is_transposed(op->src[0]) &&
+                !ggml_is_transposed(op->src[1]) &&
+                ne11 > 8 &&
+                ne00 >= 32 &&
+                (op->src[0]->type == GGML_TYPE_Q4_K ||
+                op->src[0]->type == GGML_TYPE_Q6_K) &&
+                op->src[1]->type == GGML_TYPE_F32
+            )
+        )  {
+ 
 
         // some Metal matrix data types require aligned pointers
         // ref: https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf (Table 2.5)
@@ -3074,14 +3116,20 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
         const int nr0 = pipeline.nr0;
         const int nr1 = pipeline.nr1;
         const int nsg = pipeline.nsg;
+        const int sgw = pipeline.sgw;
 
-        ggml_metal_encoder_dispatch_threadgroups(enc, ((ne11 + nr1 - 1) / nr1), ((ne01 + nr0 - 1) / nr0), ne12 * ne13, 32, nsg, 1);
+        if (!once) {
+            fprintf(stderr, "threadgroups: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
+            fflush(stderr);
+        }
+
+        ggml_metal_encoder_dispatch_threadgroups(enc, ((ne11 + nr1 - 1) / nr1), ((ne01 + nr0 - 1) / nr0), ne12 * ne13, sgw, nsg, 1);
     } else if (!props_dev->has_simdgroup_mm && ggml_metal_op_mul_mat_tiled_ok(op)) {
         return ggml_metal_op_mul_mat_tiled(ctx, idx);
     } else {
         return ggml_metal_op_mul_mat_mv(ctx, idx);
     }
-
+once++;
     return 1;
 }
 
