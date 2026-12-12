@@ -2903,10 +2903,10 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
     //SI
-    if (!once) {
-        fprintf(stderr, "%s: op=%s\n", __func__, ggml_op_name(op->op));
-        fflush(stderr);
-    }
+    // if (!once) {
+    //     fprintf(stderr, "%s: op=%s\n", __func__, ggml_op_name(op->op));
+    //     fflush(stderr);
+    // }
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
 
     if (ggml_metal_op_mul_mat_use_fwht(op, props_dev->max_theadgroup_memory_size)) {
@@ -2995,7 +2995,7 @@ if (!once) {
         } else {
             nxpsg = 4;
         }
-if (!once) {
+if (once < 5) {
     fprintf(stderr,
         "[MUL-MAT-MV] src0=%s src1=%s "
         "ne00=%lld ne01=%lld ne11=%lld "
@@ -3116,9 +3116,10 @@ if (!once) {
         const int nr0 = pipeline.nr0;
         const int nr1 = pipeline.nr1;
         const int nsg = pipeline.nsg;
-        const int sgw = pipeline.sgw;
 
-        if (!once) {
+        const int sgw = pipeline.sgw ? pipeline.sgw : 32;
+
+        if (once < 5) {
             fprintf(stderr, "threadgroups: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
             fflush(stderr);
         }

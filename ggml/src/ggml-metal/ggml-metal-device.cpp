@@ -1049,7 +1049,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     // The 8x4 tile halves the simdgroups per threadgroup, so it needs enough tokens to keep
     // the GPU in threadgroups; below ~192 it loses (measured 8.7% at 64 tokens on q8_0).
-    static const int wide_floor_env = 0;
+    //static const int wide_floor_env = 0;
 
     // the 64-token tile rounds the batch up, so a tail of 32 or fewer pays for a half-empty
     // group that this one covers exactly. Past 128 the padding is a smaller share and the
@@ -1059,10 +1059,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // The 192 bound was measured on 32 lanes. On 64 the tail path stops paying earlier: 128 gains
     // 1.8 to 3.6% between 130 and 160 tokens and is neutral elsewhere, while raising it costs 8%.
     // TOSH_MM_TAIL_MAX overrides it on either width.
-    static const int tail_max_env = 0;
+    //static const int tail_max_env = 0;
 
-    const int simd_width_tail = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width;
-    const int tail_max = (simd_width_tail == 64 ? 128 : 192);
+    const int simd_width = props_dev->simd_width;
+    const int tail_max = (simd_width == 64 ? 128 : 192);
 
     bool tail_32 = op->ne[1] < tail_max && (op->ne[1] % 64) >= 1 && (op->ne[1] % 64) <= 32;
     if (tail_32 && op->ne[1] > 128) {
@@ -1078,30 +1078,33 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     }
     const bool narrow = use_mm_manual && !has_tensor && tsrc1 == GGML_TYPE_F32 &&
                         (op->ne[1] <= 32 || tail_32);
-
+    //const bool narrow = false;
     // wave64 wants a far higher floor: between 288 and 384 the tile loses on two models,
     // and from 448 up it wins 4 to 6%
-    const int simd_width = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width;
+    
     const bool wide_width_ok = true; //simd_width != 64 || TOSH_ENV("TOSH_MM_WIDE_W64_DISABLE") == nullptr;
     // Both floors were derived against the 32-lane tile. The 64-lane rewrite moved the
     // crossover, and it moved by a different amount per type, so each carries its own:
     // a single number would have to pick whom to hurt (q8_0 gains 3.7% where q4_K loses 3.1%).
     // Types with no measurement of their own keep the width default.
-    int wide_floor = wide_floor_env ? wide_floor_env : (simd_width == 64 ? 448 : 112);
-    if (!wide_floor_env && simd_width == 64) {
+    int wide_floor = (simd_width == 64 ? 448 : 112);
+    if (simd_width == 64) {
         switch (tsrc0) {
             // measured one type at a time over 128/192/256/384 tokens: 192 is where the tile
             // starts paying for these, and below it every type loses (128 costs 4 to 19%)
             case GGML_TYPE_Q8_0:
-            case GGML_TYPE_Q6_K:
+            
             case GGML_TYPE_Q5_K:
             case GGML_TYPE_Q4_1:
             case GGML_TYPE_Q3_K:
             case GGML_TYPE_IQ3_S: wide_floor = 192; break;
+            //case GGML_TYPE_Q6_K: wide_floor = 64; break;
             // q4_0 turns one step later: at 192 it loses 10% on a 192-token prompt
             case GGML_TYPE_Q4_0: wide_floor = 256; break;
             // left at the width default because the shorter floor measured worse: f16 (-4.8%),
             // q5_0 (-1.3%), q5_1 (-1.4%), and q4_K, which gains on a 4B and loses on an 8B
+            case GGML_TYPE_Q4_K:
+            case GGML_TYPE_Q6_K: wide_floor = 8; break;
             default: break;
         }
     }
@@ -1109,7 +1112,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // the tile also needs enough output rows, not just enough tokens. Halving the simdgroups per
     // threadgroup costs more where the rows run out: on 64 lanes 2560 rows lose 7 to 10% at 512
     // tokens while 4096 and up keep winning
-    static const int ne0_floor_env = 0;
+    //static const int ne0_floor_env = 0;
 
     int ne0_floor = (simd_width == 64 ? 4096 : 2048);
     if (simd_width == 64) {
@@ -1122,11 +1125,29 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
         }
     }
 
-    static const int wide_ext_floor_env = 0;
-    const int wide_ext_floor = wide_ext_floor_env ? wide_ext_floor_env : 2048;
+    //static const int wide_ext_floor_env = 0;
+    const int wide_ext_floor = 2048;
 
     bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && wide_width_ok &&
                 op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
+if (once2 < 4) {
+    fprintf(stderr,
+        "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
+        "wide=%d wide_floor=%d ne0_floor=%d "
+        "src0=%s src1=%s op=%s "
+        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+        simd_width, use_mm_manual, has_tensor, narrow,
+        wide, wide_floor, ne0_floor,
+        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+        ggml_type_name(op->type),
+        (long long) op->src[0]->ne[0],
+        op->src[0]->nb[1],
+        (long long) op->ne[0],
+        (long long) op->ne[1], bc_inp);
+    fflush(stderr);
+    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+}
+
     if (wide) {
         // it needs 64 accumulators, so only where the dequant leaves the registers
         switch (tsrc0) {
@@ -1177,10 +1198,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // dispatch to hand it whole waves instead of the 32-thread groups the shared kernel expects
     // iq4_nl is the one type this kernel does not suit at every batch: it costs 3.9% at 256
     // tokens and gains 1.0% at 512, so it takes a floor rather than lose the gain.
-    static const int w64_floor_env = 0;
 
-    const int w64_floor = w64_floor_env ? w64_floor_env :
-                          (tsrc0 == GGML_TYPE_IQ4_NL ? 384 : 0);
+
+    const int w64_floor = (tsrc0 == GGML_TYPE_IQ4_NL ? 384 : 0);
 
     // with float accumulators the 64-lane tile's extra registers cost more than its wider LDS
     // reuse buys: 544 tokens 96.7 -> 104.0, 1156 112.1 -> 116.1, 2312 96.8 -> 100.7, 272 ties.
@@ -1200,8 +1220,17 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     // two 256-row SSM projections to the base 32-lane kernel, at 0.07 to 0.97 TF/s in the 10.7
     // profile against 0.55 to 1.51 for this tile at the same shapes. Only the row floor is
     // dropped; the token floor, the type gates and the byte gates below all still apply.
-    const bool mw_rows = use_mm_manual && !has_tensor && !wide && op->ne[0] >= 32 &&
-                         op->ne[1] >= wide_floor && !bc_inp;
+    // const bool mw_rows = use_mm_manual && !has_tensor && !wide && 
+    //                      op->ne[0] >= 32 &&
+    //                      op->ne[1] >= wide_floor && !bc_inp;
+    const bool mw_rows = use_mm_manual && !has_tensor && !wide &&
+                     op->ne[0] >= 32 &&
+                     (op->ne[1] >= wide_floor ||
+                      ((tsrc0 == GGML_TYPE_Q4_K ||
+                        tsrc0 == GGML_TYPE_Q6_K) &&
+                       op->ne[1] >= 64)) &&
+                     !bc_inp;
+
     const bool mw = simd_width == 64 && use_mm_manual && !has_tensor && (wide || mw_rows) && !w64 &&
                     (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
@@ -1225,7 +1254,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     const char * infix = direct ? "_tensor_direct" : (use_tensor ? "_tensor" : "");
     const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
-if (!once2) {
+if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
+                    tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32) {
     fprintf(stderr,
         "[MW-CHECK] simd=%d manual=%d tensor=%d "
         "wide=%d mw_rows=%d w64=%d mw=%d "
@@ -1314,13 +1344,8 @@ if (!once2) {
         res.smem = 8192;
         res.sgw  = 64;
         res.nsg  = 1;
-    if (!once2++) {
-        fprintf(stderr,
-            "[MW-PIPELINE-NEXT] name=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
-            name, (void *) res.pipeline,
-            res.nr0, res.nr1, res.nsg, res.smem);
-        fflush(stderr);
-    }
+
+        once2++;
         return res;
     } else {
         res.nr0 = 64;

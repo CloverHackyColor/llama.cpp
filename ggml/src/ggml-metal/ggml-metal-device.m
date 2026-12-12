@@ -364,6 +364,10 @@ static bool ggml_metal_library_compile_all(
                 options.preprocessorMacros = prep;
                 ggml_metal_compile_options_set_lang(options, ggml_metal_device_get_props(res->dev)->has_tensor);
 
+//SI
+        // GGML_LOG_INFO("%s: compiling '%s', N_SIMDWIDTH=%@\n",
+        //       __func__, k_lib_names[kind],
+        //       prep[@"N_SIMDWIDTH"] ?: @"<default>");
                 lib = [device newLibraryWithSource:src options:options error:&error];
 
                 [options release];
@@ -483,6 +487,8 @@ ggml_metal_library_t ggml_metal_library_init(ggml_metal_device_t dev) {
     if (simd_width > 0 && simd_width != 32) {
         [prep setObject:[NSString stringWithFormat:@"%d", simd_width] forKey:@"N_SIMDWIDTH"];
     }
+
+ //   GGML_LOG_INFO("%s: device simd_width=%d\n", __func__, simd_width);
 
 #if GGML_METAL_EMBED_LIBRARY
     GGML_LOG_INFO("%s: using embedded metal library\n", __func__);
@@ -750,6 +756,9 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_compile_pipeline(ggml_
         /*.smem     =*/ 0,
         /*.c4       =*/ false,
         /*.cnt      =*/ false,
+        /*.sgw      =*/ 0,
+        /*.ntg      =*/ 0,
+        
     };
 
     [lib->lock lock];
@@ -838,15 +847,15 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_compile_pipeline(ggml_
         res.pipeline = ggml_metal_pipeline_init();
         res.pipeline->obj = obj;
         //SI
-        if (strstr(name, "mul_mv") != NULL) {
-            GGML_LOG_INFO(
-                "%s: pipeline %-48s th_width=%d th_max=%d\n",
-                __func__,
-                name,
-                (int) obj.threadExecutionWidth,
-                (int) obj.maxTotalThreadsPerThreadgroup
-            );
-        }
+        // if (strstr(name, "mul_mv") != NULL) {
+        //     GGML_LOG_INFO(
+        //         "%s: pipeline %-48s th_width=%d th_max=%d\n",
+        //         __func__,
+        //         name,
+        //         (int) obj.threadExecutionWidth,
+        //         (int) obj.maxTotalThreadsPerThreadgroup
+        //     );
+        // }
         ggml_metal_pipelines_add(lib->pipelines, name, res.pipeline);
     }
 
