@@ -86,6 +86,10 @@ struct ggml_metal_op {
     const ggml_metal_fusion * can_fuse(int i0, enum ggml_metal_fusion_mode mode, int * n_out) const {
         assert(use_fusion());
         assert(i0 >= 0 && i0 < n_nodes());
+        // этот патч есть в tosh, но без объяснения, откуда берется n_ops, поэтому я его закомментировал
+        // if (i0 + n_ops > n_nodes()) {
+        //     return false;
+        // }
 
         return ggml_metal_fusion_next(gf, idxs.data(), (int) idxs.size(), i0, mode, n_out);
     }
@@ -766,9 +770,11 @@ int ggml_metal_op_acc(ggml_metal_op_t ctx, int idx) {
         ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[0]), 1);
         ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         2);
 
+        // the cpy kernel copies one value per thread, so a long row takes several threadgroups
         const int nth = std::min(ggml_metal_pipeline_max_theads_per_threadgroup(pipeline), ne00);
+        const int nw0 = (ne00 + nth - 1)/nth;
 
-        ggml_metal_encoder_dispatch_threadgroups(enc, ne01, ne02, ne03, nth, 1, 1);
+        ggml_metal_encoder_dispatch_threadgroups(enc, nw0*ne01, ne02, ne03, nth, 1, 1);
 
         ggml_metal_op_concurrency_reset(ctx);
     }
@@ -1005,7 +1011,9 @@ int ggml_metal_op_sum(ggml_metal_op_t ctx, int idx) {
 
     auto pipeline = ggml_metal_library_get_pipeline_sum(lib, op);
 
-    int nth = 32; // SIMD width
+    const int nw = ggml_metal_device_get_props(ctx->dev)->simd_width;
+
+    int nth = nw;
 
     while (nth < (int) n && nth < ggml_metal_pipeline_max_theads_per_threadgroup(pipeline)) {
         nth *= 2;
@@ -1014,7 +1022,7 @@ int ggml_metal_op_sum(ggml_metal_op_t ctx, int idx) {
     nth = std::min(nth, ggml_metal_pipeline_max_theads_per_threadgroup(pipeline));
     nth = std::min(nth, (int) n);
 
-    const int nsg = (nth + 31) / 32;
+    const int nsg = (nth + nw - 1) / nw;
 
     ggml_metal_encoder_set_pipeline(enc, pipeline);
     ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
@@ -1133,7 +1141,8 @@ int ggml_metal_op_cumsum(ggml_metal_op_t ctx, int idx) {
     const uint64_t nbt2 = net1*nbt1;
     const uint64_t nbt3 = net2*nbt2;
 
-    const size_t smem = GGML_PAD(32*sizeof(float), 16);
+    // one float per lane of the real simd width (64 on wave64)
+    const size_t smem = GGML_PAD(ggml_metal_device_get_props(ctx->dev)->simd_width*sizeof(float), 16);
 
     ggml_metal_buffer_id bid_src0 = ggml_metal_get_buffer_id(op->src[0]);
     ggml_metal_buffer_id bid_dst  = ggml_metal_get_buffer_id(op);
@@ -1302,6 +1311,8 @@ int ggml_metal_op_set_rows(ggml_metal_op_t ctx, int idx) {
     GGML_TENSOR_LOCALS( int32_t, ne,  op,         ne);
     GGML_TENSOR_LOCALS(uint64_t, nb,  op,         nb);
 
+    const int simd_width = ggml_metal_device_get_props(ctx->dev)->simd_width;
+    const bool turbo_coop = false; //op->type == GGML_TYPE_TURBO3_0 || op->type == GGML_TYPE_TURBO4_0;
     auto pipeline = ggml_metal_library_get_pipeline_set_rows(lib, op);
 
     const int32_t nk0 = ne0/ggml_blck_size(op->type);
@@ -1346,7 +1357,14 @@ int ggml_metal_op_set_rows(ggml_metal_op_t ctx, int idx) {
     ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[1]), 2);
     ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         3);
 
-    ggml_metal_encoder_dispatch_threadgroups(enc, (ne01 + nrptg - 1)/nrptg, ne02, ne03, nth, nrptg, 1);
+    // The turbo3/4 store is cooperative: one 32-lane simdgroup per 128-element group,
+    // dispatched over a flattened (group, row) grid so decode fills the GPU.
+    if (turbo_coop) {
+        GGML_ASSERT((simd_width == 32 || simd_width == 64) && "TurboQuant cooperative store requires wave32 or wave64");
+        ggml_metal_encoder_dispatch_threadgroups(enc, nk0*ne01, ne02, ne03, simd_width, 1, 1);
+    } else {
+        ggml_metal_encoder_dispatch_threadgroups(enc, (ne01 + nrptg - 1)/nrptg, ne02, ne03, nth, nrptg, 1);
+    }
 
     return 1;
 }
@@ -1443,6 +1461,22 @@ int ggml_metal_op_lightning_indexer(ggml_metal_op_t ctx, int idx) {
     ggml_metal_encoder_set_buffer(enc, ggml_metal_get_buffer_id(w),  3);
     ggml_metal_encoder_set_buffer(enc, ggml_metal_get_buffer_id(m),  4);
     ggml_metal_encoder_set_buffer(enc, ggml_metal_get_buffer_id(op), 5);
+
+    // without simdgroup matrices (AMD) a scalar kernel keeps the indexer on the GPU
+    // if (!ggml_metal_device_get_props(ctx->dev)->has_simdgroup_mm) {
+    //     const int nk = OP_LIGHTNING_INDEXER_AMD_NK;
+    //     const int nb = OP_LIGHTNING_INDEXER_AMD_NB;
+
+    //     auto pipeline = ggml_metal_library_get_pipeline_lightning_indexer_amd(ctx->lib, op);
+    //     ggml_metal_encoder_set_pipeline(enc, pipeline);
+    //     ggml_metal_encoder_set_bytes(enc, &args, sizeof(args), 0);
+    //     ggml_metal_encoder_dispatch_threadgroups(enc,
+    //             (k->ne[2] + nk - 1)/nk,
+    //             (q->ne[2] + nb - 1)/nb,
+    //             q->ne[3], nk*nb, 1, 1);
+
+    //     return 1;
+    // }
 
     const int nsg   = OP_LIGHTNING_INDEXER_NSG;
     const int nkptg = OP_LIGHTNING_INDEXER_NKPSG*nsg;
@@ -2261,10 +2295,11 @@ int ggml_metal_op_solve_tri(ggml_metal_op_t ctx, int idx) {
     ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         3);
 
     const int nsg = pipeline.nsg;
+    const int nw  = ggml_metal_device_get_props(ctx->dev)->simd_width;
 
     ggml_metal_encoder_set_threadgroup_memory_size(enc, pipeline.smem, 0);
 
-    ggml_metal_encoder_dispatch_threadgroups(enc, (ne10 + nsg - 1)/nsg, ne02, ne03, 32, nsg, 1);
+    ggml_metal_encoder_dispatch_threadgroups(enc, (ne10 + nsg - 1)/nsg, ne02, ne03, nw, nsg, 1);
 
     return 1;
 }
@@ -2327,8 +2362,9 @@ int ggml_metal_op_set(ggml_metal_op_t ctx, int idx) {
         ggml_metal_encoder_set_buffer  (enc, bid_dst,  2);
 
         const int nth = std::min(ggml_metal_pipeline_max_theads_per_threadgroup(pipeline), ne00);
+        const int nw0 = (ne00 + nth - 1)/nth;
 
-        ggml_metal_encoder_dispatch_threadgroups(enc, ne01, ne02, ne03, nth, 1, 1);
+        ggml_metal_encoder_dispatch_threadgroups(enc, nw0*ne01, ne02, ne03, nth, 1, 1);
 
         ggml_metal_op_concurrency_reset(ctx);
     }
@@ -2537,6 +2573,8 @@ int ggml_metal_op_fwht(ggml_metal_op_t ctx, int idx) {
         /*.nrows = */ (int32_t) nrows,
     };
 
+    const int simd_size = ggml_metal_device_get_props(ctx->dev)->simd_width;
+
     auto pipeline = ggml_metal_library_get_pipeline_fwht(lib, n, src1->type);
 
     ggml_metal_encoder_set_pipeline(enc, pipeline);
@@ -2545,7 +2583,6 @@ int ggml_metal_op_fwht(ggml_metal_op_t ctx, int idx) {
     ggml_metal_encoder_set_buffer(enc, ggml_metal_get_buffer_id(op), 2);
 
     const int th_max = ggml_metal_pipeline_max_theads_per_threadgroup(pipeline);
-    const int simd_size = 32;
 
     if (n >= GGML_METAL_FWHT_TG_MIN_N) {
         GGML_ASSERT(th_max >= GGML_METAL_FWHT_TG_NT);
@@ -2559,7 +2596,7 @@ int ggml_metal_op_fwht(ggml_metal_op_t ctx, int idx) {
     sg_per_tg = std::max(sg_per_tg, 1);
 
     const int64_t n_tg = (nrows + sg_per_tg - 1) / sg_per_tg;
-    ggml_metal_encoder_dispatch_threadgroups(enc, n_tg, 1, 1, 32*sg_per_tg, 1, 1);
+    ggml_metal_encoder_dispatch_threadgroups(enc, n_tg, 1, 1, simd_size*sg_per_tg, 1, 1);
 
     return 1;
 }
@@ -2739,7 +2776,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
     const int nsg = pipeline.nsg;
     // const int threads_x = op->src[0]->type == GGML_TYPE_Q4_K
     //     ? ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width
-    //     : 32;  
+    //     : 32;
 
     const size_t smem = pipeline.smem;
 
@@ -3073,7 +3110,7 @@ if (once < 5) {
                 op->src[1]->type == GGML_TYPE_F32
             )
         )  {
- 
+
 
         // some Metal matrix data types require aligned pointers
         // ref: https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf (Table 2.5)
