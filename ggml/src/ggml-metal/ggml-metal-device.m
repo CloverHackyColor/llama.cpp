@@ -139,6 +139,7 @@ int ggml_metal_pipeline_thread_execution_width(
     X(FA_VEC_Q5_1,     fa_vec_q5_1)    \
     X(FA_VEC_Q8_0,     fa_vec_q8_0)    \
     X(MUL_MV,          mul_mv)         \
+    X(MUL_MV_W64,      mul_mv_w64)     \
     X(MUL_MV_MMA,      mul_mv_mma)     \
     X(MUL_MM,          mul_mm)         \
     X(MUL_MM_MW,       mul_mm_mw)      \

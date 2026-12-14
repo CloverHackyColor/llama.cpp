@@ -1192,7 +1192,7 @@ if (once2 < 4) {
     // gfx803 has no packed half arithmetic at all, so the half accumulator was costing a pair of
     // converts around every product: float is now the default here (11.3 -> 10.3 s prefill at
     // 1156 tokens) and TOSH_MM_ACC_F32_DISABLE keeps the half path reachable for comparison.
-    const bool acc_f32 = use_mm_manual;
+    const bool acc_f32 = (simd_width == 64); //use_mm_manual;
 
     // the 64-lane GEMM lives in mul_mm_w64.metal: one wave is one tile there, so it needs the
     // dispatch to hand it whole waves instead of the 32-thread groups the shared kernel expects
@@ -1235,7 +1235,8 @@ if (once2 < 4) {
                     (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
                     !bc_inp && op->src[0]->ne[0] % 256 == 0 &&
-                    (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
+                    (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0) &&
+                getenv("MM_MW_DISABLE") == nullptr;
 
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
     const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
@@ -1606,8 +1607,33 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     const int16_t r2 = (int16_t) (ne12 / ne02);
     const int16_t r3 = (int16_t) (ne13 / ne03);
 
-    snprintf(base, 256, "kernel_mul_mv_%s_%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1),
-             suffix);
+    // Для wave64 карт (Polaris, GCN/Vega) добавляем суффикс _w64
+    // Определяем, нужно ли использовать _id версию с _w64 суффиксом
+    const bool use_w64_id = (props_dev->simd_width == 64) && 
+                            (tsrc0 == GGML_TYPE_Q4_K || 
+                            tsrc0 == GGML_TYPE_Q5_K || 
+                            tsrc0 == GGML_TYPE_Q6_K ||
+                            tsrc0 == GGML_TYPE_Q2_K ||
+                            tsrc0 == GGML_TYPE_Q3_K ||
+                            tsrc0 == GGML_TYPE_Q8_0 ||
+                            tsrc0 == GGML_TYPE_Q4_0 ||
+                            tsrc0 == GGML_TYPE_Q4_1 ||
+                            tsrc0 == GGML_TYPE_Q5_0 ||
+                            tsrc0 == GGML_TYPE_Q5_1);
+
+    const char * id_prefix = use_w64_id ? "_id" : "";
+    const char * w64_suffix = use_w64_id ? "_w64" : "";
+    const char * effective_suffix = use_w64_id ? "" : suffix;  // для wave64 игнорируем suffix
+
+    // Для F32/F16/BF16 используем полное имя типа
+    //const char * type_name = ggml_metal_tname_pair(lib, tsrc0, tsrc1);
+
+    snprintf(base, 256, "kernel_mul_mv%s_%s_%s%s%s", 
+        id_prefix,
+        ggml_type_name(tsrc0),
+        ggml_type_name(tsrc1),
+        effective_suffix,
+        w64_suffix);
     snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_split=%d_nw=%d", base, nsg, ne12, r2, r3, split, nw );
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
@@ -1621,13 +1647,25 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
-        ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
-        ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
-        ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
-        ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
-        ggml_metal_cv_set_bool (cv, split,          FC_MUL_MV + 5);
-        ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 6);
-
+        if (use_w64_id) {
+            // Layout для mul_mv_w64.metal
+            ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
+            // +1 в w64 нет
+            ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
+            ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
+            ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
+            ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 5); // nw здесь short
+            ggml_metal_cv_set_bool (cv, false,          FC_MUL_MV + 6); // row4 (bool)
+            ggml_metal_cv_set_bool (cv, false,          FC_MUL_MV + 7); // row8 (bool)
+        } else {
+            // Layout для mul_mv.metal
+            ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
+            ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
+            ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
+            ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
+            ggml_metal_cv_set_bool (cv, split,          FC_MUL_MV + 5); // split здесь bool
+            ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 6); // nw здесь short
+        }
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
         ggml_metal_cv_free(cv);
