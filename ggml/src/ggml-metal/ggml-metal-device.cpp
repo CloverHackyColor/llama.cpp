@@ -1014,10 +1014,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     char base[256];
     char name[256];
 
-    if (!once2) {
-        fprintf(stderr, "\n*** ENTER get_pipeline_mul_mm ***\n");
-        fflush(stderr);
-    }
+    // if (!once2) {
+    //     fprintf(stderr, "\n*** ENTER get_pipeline_mul_mm ***\n");
+    //     fflush(stderr);
+    // }
 
     const ggml_type tsrc0 = op->src[0]->type;
     const ggml_type tsrc1 = op->src[1]->type;
@@ -1038,6 +1038,12 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     const bool bc_out = has_tensor
         ? (op->ne[0] % NRA != 0 || op->ne[1] % NRB != 0)
         : (op->ne[0] % 64  != 0 || op->ne[1] % 32  != 0);
+
+    // const int32_t ne00 = op->src[0]->ne[0];  // ✅
+    // const int32_t ne01 = op->src[0]->ne[1];
+    // const int32_t ne10 = op->src[1]->ne[0];
+    const int32_t ne11 = op->src[1]->ne[1]; 
+    const int32_t ne02 = op->src[0]->ne[2];
 
     GGML_ASSERT(op->src[1]->ne[2] <= INT16_MAX && op->src[1]->ne[3] <= INT16_MAX);
     const int16_t ne12 = (int16_t) op->src[1]->ne[2];
@@ -1130,23 +1136,23 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && wide_width_ok &&
                 op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
-if (once2 < 4) {
-    fprintf(stderr,
-        "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
-        "wide=%d wide_floor=%d ne0_floor=%d "
-        "src0=%s src1=%s op=%s "
-        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-        simd_width, use_mm_manual, has_tensor, narrow,
-        wide, wide_floor, ne0_floor,
-        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-        ggml_type_name(op->type),
-        (long long) op->src[0]->ne[0],
-        op->src[0]->nb[1],
-        (long long) op->ne[0],
-        (long long) op->ne[1], bc_inp);
-    fflush(stderr);
-    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
-}
+// if (once2 < 4) {
+//     fprintf(stderr,
+//         "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
+//         "wide=%d wide_floor=%d ne0_floor=%d "
+//         "src0=%s src1=%s op=%s "
+//         "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+//         simd_width, use_mm_manual, has_tensor, narrow,
+//         wide, wide_floor, ne0_floor,
+//         ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+//         ggml_type_name(op->type),
+//         (long long) op->src[0]->ne[0],
+//         op->src[0]->nb[1],
+//         (long long) op->ne[0],
+//         (long long) op->ne[1], bc_inp);
+//     fflush(stderr);
+//     //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+// }
 
     if (wide) {
         // it needs 64 accumulators, so only where the dequant leaves the registers
@@ -1200,13 +1206,13 @@ if (once2 < 4) {
     // tokens and gains 1.0% at 512, so it takes a floor rather than lose the gain.
 
 
-    const int w64_floor = (tsrc0 == GGML_TYPE_IQ4_NL ? 384 : 0);
+    //const int w64_floor = (tsrc0 == GGML_TYPE_IQ4_NL ? 384 : 0);
 
     // with float accumulators the 64-lane tile's extra registers cost more than its wider LDS
     // reuse buys: 544 tokens 96.7 -> 104.0, 1156 112.1 -> 116.1, 2312 96.8 -> 100.7, 272 ties.
     // The half path keeps the old tile, and TOSH_MM_W64_ENABLE reaches it either way.
-    const bool w64 = simd_width == 64 && use_mm_manual && !has_tensor &&
-                     op->ne[1] >= w64_floor && !acc_f32;
+    const bool w64 = false; // simd_width == 64 && use_mm_manual && !has_tensor &&
+                     //op->ne[1] >= w64_floor && !acc_f32;
 
     // q4_K x f32 prefill tile in mul_mm_w64.metal (kernel_mul_mm_mw): one wave per 64x64 tile,
     // 8 rows and 8 columns per lane, the next panel staged into registers before the fma loop
@@ -1231,12 +1237,22 @@ if (once2 < 4) {
                        op->ne[1] >= 64)) &&
                      !bc_inp;
 
-    const bool mw = simd_width == 64 && use_mm_manual && !has_tensor && (wide || mw_rows) && !w64 &&
-                    (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
+    const bool mw = simd_width == 64 && use_mm_manual && !has_tensor && (wide || mw_rows) &&
+                                    (tsrc0 == GGML_TYPE_Q4_K || 
+                                    tsrc0 == GGML_TYPE_Q5_K || 
+                                    tsrc0 == GGML_TYPE_Q6_K ||
+                                    tsrc0 == GGML_TYPE_Q8_0 ||
+                                    tsrc0 == GGML_TYPE_Q4_0 ||
+                                    tsrc0 == GGML_TYPE_Q4_1 ||
+                                    tsrc0 == GGML_TYPE_Q5_0 ||
+                                    tsrc0 == GGML_TYPE_Q5_1 ||
+                                    tsrc0 == GGML_TYPE_Q2_K ||
+                                    tsrc0 == GGML_TYPE_Q3_K ||
+                                    tsrc0 == GGML_TYPE_F16 ||
+                                    tsrc0 == GGML_TYPE_BF16) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
-                    !bc_inp && op->src[0]->ne[0] % 256 == 0 &&
-                    (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0) &&
-                getenv("MM_MW_DISABLE") == nullptr;
+                    !bc_inp && op->src[0]->ne[0] % 256 == 0 && op->ne[1] >= 192 &&
+                    (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
 
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
     const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
@@ -1247,47 +1263,60 @@ if (once2 < 4) {
     const bool prec_bf16 = props_dev->has_bfloat &&
         ggml_prec_get_src(op, 1) == GGML_PREC_BF16 && tsrc1 == GGML_TYPE_F32 &&
         tsrc0 != GGML_TYPE_BF16 && tsrc0 != GGML_TYPE_MXFP4 && tsrc0 != GGML_TYPE_NVFP4 && tsrc0 != GGML_TYPE_F8_E4M3;
-        
-    // src0 in the operand type can wrap device memory directly, which requires aligned rows
-    const bool direct = use_tensor &&
-        (tsrc0 == GGML_TYPE_F16 || (tsrc0 == GGML_TYPE_BF16 && props_dev->has_bfloat)) &&
-        (op->src[0]->nb[1] % 16 == 0) && ((uintptr_t) op->src[0]->data % 16 == 0);
+     const bool direct = use_tensor &&
+                (tsrc0 == GGML_TYPE_F16 || (tsrc0 == GGML_TYPE_BF16 && props_dev->has_bfloat)) &&
+                (op->src[0]->nb[1] % 16 == 0) && ((uintptr_t) op->src[0]->data % 16 == 0);
 
-    const char * infix = direct ? "_tensor_direct" : (use_tensor ? "_tensor" : "");
-    const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
-if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
-                    tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32) {
-    fprintf(stderr,
-        "[MW-CHECK] simd=%d manual=%d tensor=%d "
-        "wide=%d mw_rows=%d w64=%d mw=%d "
-        "src0=%s src1=%s op=%s "
-        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-        simd_width, use_mm_manual, has_tensor,
-        wide, mw_rows, w64, mw,
-        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-        ggml_type_name(op->type),
-        (long long) op->src[0]->ne[0],
-        op->src[0]->nb[1],
-        (long long) op->ne[0],
-        (long long) op->ne[1], bc_inp);
-    fflush(stderr);
-}
     if (mw) {
-        snprintf(base, 256, tsrc0 == GGML_TYPE_Q4_K ? "kernel_mul_mm_mw" : "kernel_mul_mm_mw6");
-    } else {
-      if (use_tensor) {
-        snprintf(base, 256, "kernel_mul_mm%s_%s_%s%s", infix, ggml_type_name(tsrc0), ggml_type_name(tsrc1), suffix);
-      } else {
-        snprintf(base, 256, "kernel_mul_mm_%s_%s%s%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1),
-                 grad_bf16 ? "_gb" : "", wide ? "_w" : "", w64 ? "_w64" : "");
+        const char* kernel_name = nullptr;
+        
+        // Определяем префикс (id или обычный)
+        const char* prefix = (ne11 < 32) ? "kernel_mul_mm_id_" : "kernel_mul_mm_";
+        
+        // Определяем суффикс (wide или обычный)
+        const char* wide_suffix = wide ? "_w_w64" : "_w64";
+        
+        // Формируем имя в зависимости от типа
+        switch (tsrc0) {
+            case GGML_TYPE_Q4_K:  kernel_name = "q4_K"; break;
+            case GGML_TYPE_Q5_K:  kernel_name = "q5_K"; break;
+            case GGML_TYPE_Q6_K:  kernel_name = "q6_K"; break;
+            case GGML_TYPE_Q8_0:  kernel_name = "q8_0"; break;
+            case GGML_TYPE_Q4_0:  kernel_name = "q4_0"; break;
+            case GGML_TYPE_Q4_1:  kernel_name = "q4_1"; break;
+            case GGML_TYPE_Q5_0:  kernel_name = "q5_0"; break;
+            case GGML_TYPE_Q5_1:  kernel_name = "q5_1"; break;
+            case GGML_TYPE_Q2_K:  kernel_name = "q2_K"; break;
+            case GGML_TYPE_Q3_K:  kernel_name = "q3_K"; break;
+            case GGML_TYPE_F16:   kernel_name = "f16"; break;
+            case GGML_TYPE_BF16:  kernel_name = "bf16"; break;
+            default: break;
         }
+        
+        if (kernel_name) {
+            snprintf(base, 256, "%s%s_f32%s", prefix, kernel_name, wide_suffix);
+        } else {
+            // Fallback на стандартное имя
+            snprintf(base, 256, "kernel_mul_mm_%s_%s%s", 
+                    ggml_type_name(tsrc0), ggml_type_name(tsrc1), wide ? "_w" : "");
+        }
+        // 2. Потом проверяем tensor (для Apple Silicon, RDNA)
+    } else if (use_tensor) {
+            // src0 in the operand type can wrap device memory directly, which requires aligned rows
+
+            const char * infix = direct ? "_tensor_direct" : "_tensor";
+            const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
+            snprintf(base, 256, "kernel_mul_mm%s_%s_%s%s", 
+                    infix, ggml_type_name(tsrc0), ggml_type_name(tsrc1), suffix);
+    } else {
+        snprintf(base, 256, "kernel_mul_mm_%s_%s%s", 
+                ggml_type_name(tsrc0), ggml_type_name(tsrc1), wide ? "_w" : "");
     }
+
     // measured on 32 lanes only; the 64-lane tile lives in its own kernel
-    const bool uniform_scale = (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K) && wide && !w64 &&
+    const bool uniform_scale = (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K) && wide &&
                                use_mm_manual && !has_tensor && simd_width == 32;
 
-//    snprintf(name, 256, "%s_bci=%d_bco=%d_ne12=%d_ne13=%d_r2=%d_r3=%d",
-//             base, bc_inp, bc_out, ne12, ne13, r2, r3);
     snprintf(name, 256, "%s_bci=%d_bco=%d_ne12=%d_ne13=%d_r2=%d_r3=%d_mm=%d_db=%d_af=%d_us=%d",
              base, bc_inp, bc_out, ne12, ne13, r2, r3, use_mm_manual + 2*narrow, use_mm_double_buffer, acc_f32, uniform_scale);
 
@@ -1301,13 +1330,13 @@ if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
         ggml_metal_cv_free(cv);
     }
 
-    if (!once2) {
-        fprintf(stderr,
-            "[MW-PIPELINE] base=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
-            base, (void *) res.pipeline,
-            res.nr0, res.nr1, res.nsg, res.smem);
-        fflush(stderr);
-    }
+    // if (!once2) {
+    //     fprintf(stderr,
+    //         "[MW-PIPELINE] base=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+    //         base, (void *) res.pipeline,
+    //         res.nr0, res.nr1, res.nsg, res.smem);
+    //     fflush(stderr);
+    // }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
@@ -1321,7 +1350,15 @@ if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
         ggml_metal_cv_set_bool(cv, use_mm_manual, FC_MUL_MM + 6);
         ggml_metal_cv_set_bool(cv, use_mm_double_buffer, FC_MUL_MM + 8);
         ggml_metal_cv_set_bool(cv, acc_f32, FC_MUL_MM + 9);
-        ggml_metal_cv_set_bool(cv, uniform_scale, FC_MUL_MM + 10);
+        //ggml_metal_cv_set_bool(cv, uniform_scale, FC_MUL_MM + 10);
+        if (ne11 < 32) {
+            // Для id ядер
+            ggml_metal_cv_set_int32(cv, ne02, FC_MUL_MM + 10);  // после исправления дубликата
+        } else {
+            // Для обычных ядер
+            ggml_metal_cv_set_bool(cv, uniform_scale, FC_MUL_MM + 10);  // если добавили в Metal
+        }
+
 
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
