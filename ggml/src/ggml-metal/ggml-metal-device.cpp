@@ -1241,21 +1241,22 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
                                     (tsrc0 == GGML_TYPE_Q4_K || 
                                     tsrc0 == GGML_TYPE_Q5_K || 
                                     tsrc0 == GGML_TYPE_Q6_K ||
-                                    tsrc0 == GGML_TYPE_Q8_0 ||
-                                    tsrc0 == GGML_TYPE_Q4_0 ||
-                                    tsrc0 == GGML_TYPE_Q4_1 ||
-                                    tsrc0 == GGML_TYPE_Q5_0 ||
-                                    tsrc0 == GGML_TYPE_Q5_1 ||
-                                    tsrc0 == GGML_TYPE_Q2_K ||
+                                    //tsrc0 == GGML_TYPE_Q8_0 ||
+                                    //tsrc0 == GGML_TYPE_Q4_0 ||
+                                    //tsrc0 == GGML_TYPE_Q4_1 ||
+                                    //tsrc0 == GGML_TYPE_Q5_0 ||
+                                    //tsrc0 == GGML_TYPE_Q5_1 ||
+                                    //tsrc0 == GGML_TYPE_Q2_K ||
                                     tsrc0 == GGML_TYPE_Q3_K ||
-                                    tsrc0 == GGML_TYPE_F16 ||
+                                    //tsrc0 == GGML_TYPE_F16 ||
                                     tsrc0 == GGML_TYPE_BF16) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
                     !bc_inp && op->src[0]->ne[0] % 256 == 0 && op->ne[1] >= 192 &&
+                    (op->src[2] == nullptr || op->src[2]->ne[1] <= 1) &&  // Не MoE
                     (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
 
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
-    const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
+    //const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
                         //    ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->has_bfloat &&
                         //    tsrc1 == GGML_TYPE_F32 && (tsrc0 == GGML_TYPE_F32 || tsrc0 == GGML_TYPE_F16) &&
                         //    !(wide && tsrc0 == GGML_TYPE_F32);
@@ -1652,10 +1653,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                             tsrc0 == GGML_TYPE_Q6_K ||
                             tsrc0 == GGML_TYPE_Q2_K ||
                             tsrc0 == GGML_TYPE_Q3_K ||
-                            tsrc0 == GGML_TYPE_Q8_0 ||
+                            //tsrc0 == GGML_TYPE_Q8_0 ||
                             tsrc0 == GGML_TYPE_Q4_0 ||
-                            tsrc0 == GGML_TYPE_Q4_1 ||
-                            tsrc0 == GGML_TYPE_Q5_0 ||
+                            //tsrc0 == GGML_TYPE_Q4_1 ||
+                            //tsrc0 == GGML_TYPE_Q5_0 ||
                             tsrc0 == GGML_TYPE_Q5_1);
 
     const char * id_prefix = use_w64_id ? "_id" : "";
