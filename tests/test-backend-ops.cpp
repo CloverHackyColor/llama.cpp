@@ -7133,6 +7133,17 @@ struct test_mul_mat : public test_case {
         return ggml_op_name(GGML_OP_MUL_MAT);
     }
 };
+//SI
+struct test_mul_mat_q8_0 : public test_mul_mat {
+    test_mul_mat_q8_0()
+        : test_mul_mat(
+            GGML_TYPE_Q8_0,
+            GGML_TYPE_F32,
+            128, 256, 4096,
+            {1, 1}, {1, 1}
+        ) {
+    }
+};
 
 // MUL_MAT with the result type set by ggml_set_compute_type, then changed by ggml_set_type if set_type is given
 struct test_mul_mat_compute_type : public test_mul_mat {
@@ -17251,6 +17262,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
     for (int64_t k : {16, 32, 48, 64}) {
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_F16, GGML_TYPE_F32, 2048, 512, k, {1, 1}, {1, 1}));
     }
+
+    // Q8_0 mul_mm correctness test for SIMD width 64 //SI
+    test_cases.emplace_back(new test_mul_mat(
+        GGML_TYPE_Q8_0, GGML_TYPE_F32,
+        128, 256, 4096,
+        {1, 1}, {1, 1}));
 
     // DSV4_HC_PRE: n_tokens 1 is decode, 128 and 512 are prompt batches
     for (int64_t n_tokens : {1, 128, 512}) {

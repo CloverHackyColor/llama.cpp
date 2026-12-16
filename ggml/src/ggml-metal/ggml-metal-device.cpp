@@ -1232,7 +1232,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     const bool mw_rows = use_mm_manual && !has_tensor && !wide &&
                      op->ne[0] >= 32 &&
                      (op->ne[1] >= wide_floor ||
-                      ((tsrc0 == GGML_TYPE_Q4_K ||
+                      ((tsrc0 == GGML_TYPE_Q3_K ||
+                        tsrc0 == GGML_TYPE_Q4_K ||
                         tsrc0 == GGML_TYPE_Q6_K) &&
                        op->ne[1] >= 64)) &&
                      !bc_inp;
@@ -1251,11 +1252,17 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
                                     tsrc0 == GGML_TYPE_F16 ||
                                     tsrc0 == GGML_TYPE_BF16) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
-                    !bc_inp && op->src[0]->ne[0] % 256 == 0 && op->ne[1] >= 192 &&
+                    !bc_inp && op->src[0]->ne[0] % 256 == 0 && 
+                    (op->src[2] == nullptr || op->src[2]->ne[1] <= 1) &&  // Не MoE
                     (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
 
+    if (tsrc0 == GGML_TYPE_Q3_K) {
+        fprintf(stderr, "[DEBUG Q3_K] mw=%d | wide=%d | mw_rows=%d | ne[1]=%d | ne[0]=%d | nb[1]%%16=%zu\n",
+                mw, wide, mw_rows, (int)op->ne[1], (int)op->ne[0], op->src[0]->nb[1] % 16);
+    }                
+
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
-    const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
+    //const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
                         //    ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->has_bfloat &&
                         //    tsrc1 == GGML_TYPE_F32 && (tsrc0 == GGML_TYPE_F32 || tsrc0 == GGML_TYPE_F16) &&
                         //    !(wide && tsrc0 == GGML_TYPE_F32);
@@ -1297,8 +1304,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
             snprintf(base, 256, "%s%s_f32%s", prefix, kernel_name, wide_suffix);
         } else {
             // Fallback на стандартное имя
-            snprintf(base, 256, "kernel_mul_mm_%s_%s%s", 
-                    ggml_type_name(tsrc0), ggml_type_name(tsrc1), wide ? "_w" : "");
+            snprintf(base, 256, "kernel_mul_mm_%s_f32%s", 
+                    ggml_type_name(tsrc0), wide_suffix);
         }
         // 2. Потом проверяем tensor (для Apple Silicon, RDNA)
     } else if (use_tensor) {
@@ -1309,8 +1316,13 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
             snprintf(base, 256, "kernel_mul_mm%s_%s_%s%s", 
                     infix, ggml_type_name(tsrc0), ggml_type_name(tsrc1), suffix);
     } else {
-        snprintf(base, 256, "kernel_mul_mm_%s_%s%s", 
-                ggml_type_name(tsrc0), ggml_type_name(tsrc1), wide ? "_w" : "");
+        // Стандартный fallback. КРИТИЧЕСКИ ВАЖНО: если мы на wave64, добавляем _w64, 
+        // иначе он будет искать ядро без суффикса, которого нет в mul_mm_w64.metallib
+        if (simd_width == 64) {
+            snprintf(base, 256, "kernel_mul_mm_%s_f32%s_w64", ggml_type_name(tsrc0), wide ? "_w" : "");
+        } else {
+            snprintf(base, 256, "kernel_mul_mm_%s_%s%s", ggml_type_name(tsrc0), ggml_type_name(tsrc1), wide ? "_w" : "");
+        }
     }
 
     // measured on 32 lanes only; the 64-lane tile lives in its own kernel
@@ -1650,13 +1662,14 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                             (tsrc0 == GGML_TYPE_Q4_K || 
                             tsrc0 == GGML_TYPE_Q5_K || 
                             tsrc0 == GGML_TYPE_Q6_K ||
-                            tsrc0 == GGML_TYPE_Q2_K ||
-                            tsrc0 == GGML_TYPE_Q3_K ||
-                            tsrc0 == GGML_TYPE_Q8_0 ||
-                            tsrc0 == GGML_TYPE_Q4_0 ||
-                            tsrc0 == GGML_TYPE_Q4_1 ||
-                            tsrc0 == GGML_TYPE_Q5_0 ||
-                            tsrc0 == GGML_TYPE_Q5_1);
+                            //tsrc0 == GGML_TYPE_Q2_K ||
+                            tsrc0 == GGML_TYPE_Q3_K //||
+                            // tsrc0 == GGML_TYPE_Q8_0 ||
+                            // tsrc0 == GGML_TYPE_Q4_0 ||
+                            // tsrc0 == GGML_TYPE_Q4_1 ||
+                            // tsrc0 == GGML_TYPE_Q5_0 ||
+                            //tsrc0 == GGML_TYPE_Q5_1
+                        );
 
     const char * id_prefix = use_w64_id ? "_id" : "";
     const char * w64_suffix = use_w64_id ? "_w64" : "";
@@ -1675,12 +1688,12 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
-    // if (tsrc0 == GGML_TYPE_Q4_K) {
-    //     GGML_LOG_INFO(
-    //         "%s: requested %s, cache=%s\n",
-    //         __func__, name, res.pipeline ? "HIT" : "MISS"
-    //     );
-    // }
+    if (tsrc0 == GGML_TYPE_Q4_K) {
+        GGML_LOG_INFO(
+            "[MUL_MAT_MV]: requested %s, cache=%s\n",
+            name, res.pipeline ? "HIT" : "MISS"
+        );
+    }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 

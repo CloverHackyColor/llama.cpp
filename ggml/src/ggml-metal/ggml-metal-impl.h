@@ -614,7 +614,7 @@ typedef struct {
     uint64_t nb2;
     uint64_t nb21;
 } ggml_metal_kargs_mul_mm_id_zero;
-
+#pragma pack(push, 1)
 typedef struct {
     int32_t  ne00;
     int32_t  ne02;
@@ -622,17 +622,19 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne11;
+    int32_t  ne12;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
     uint64_t nb13;
     int32_t  ne20;
+    int32_t  ne21; //(n_tokens для MoE)
     int32_t  ne0;
     int32_t  ne1;
     int16_t  r2;
     int16_t  r3;
 } ggml_metal_kargs_mul_mm_id;
-
+#pragma pack(pop)
 typedef struct {
     int32_t  nei0;
     int32_t  nei1;
@@ -640,6 +642,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
@@ -655,6 +658,9 @@ typedef struct {
     uint64_t nb1;
     int32_t  nr0;
 } ggml_metal_kargs_mul_mv_id;
+
+// static_assert(sizeof(ggml_metal_kargs_mul_mm_id) == 88, 
+//               "ggml_metal_kargs_mul_mm_id size mismatch");
 
 // NORM
 // RMS_NORM

@@ -2757,25 +2757,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
 
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
     //const int simd_width = props_dev->simd_width;
-
-    // Проверяем, есть ли специализированные wave64 ядра для Q4_K/Q6_K
-    // if (simd_width == 64 && 
-    //     (op->src[0]->type == GGML_TYPE_Q4_K || op->src[0]->type == GGML_TYPE_Q6_K)) {
-        
-    //     // Пытаемся получить специализированное ядро
-    //     // Имя функции зависит от того, как она объявлена в ggml-metal-device.cpp
-    //     // Обычно это ggml_metal_library_get_pipeline_mul_mv_q4_K_w64 или похожее
-        
-    //     // Пример (нужно адаптировать под ваш код):
-        
-    //     auto pipeline_w64 = ggml_metal_library_get_pipeline_mul_mv(lib, op);
-    //     if (pipeline_w64.pipeline) {
-    //         // Используем специализированное ядро
-    //         // ... (код аналогичный тому, что ниже, но с pipeline_w64)
-    //         return 1;
-    //     }
-        
-    // }   
+ 
 
     GGML_TENSOR_LOCALS( int32_t, ne0, op->src[0], ne);
     GGML_TENSOR_LOCALS(uint64_t, nb0, op->src[0], nb);
@@ -2827,6 +2809,20 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
 
     ggml_metal_encoder_set_threadgroup_memory_size(enc, smem, 0);
 
+    const bool use_w64_kernel = (props_dev->simd_width == 64) && 
+                            (op->src[0]->type == GGML_TYPE_Q4_K || 
+                             op->src[0]->type == GGML_TYPE_Q5_K || 
+                             op->src[0]->type == GGML_TYPE_Q6_K ||
+                             op->src[0]->type == GGML_TYPE_Q2_K ||
+                             op->src[0]->type == GGML_TYPE_Q3_K ||
+                             op->src[0]->type == GGML_TYPE_Q8_0 ||
+                             op->src[0]->type == GGML_TYPE_Q4_0 ||
+                             op->src[0]->type == GGML_TYPE_Q4_1 ||
+                             op->src[0]->type == GGML_TYPE_Q5_0 ||
+                             op->src[0]->type == GGML_TYPE_Q5_1);
+
+    const int threadgroup_width = use_w64_kernel ? props_dev->simd_width : 32;
+
     if (op->src[0]->type == GGML_TYPE_F32 ||
         op->src[0]->type == GGML_TYPE_F16 ||
         op->src[0]->type == GGML_TYPE_BF16 ||
@@ -2837,11 +2833,11 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
             (ne01 + nr0 - 1) / nr0,
             (ne11 + nr1 - 1) / nr1,
             ne12 * ne13,
-            props_dev->simd_width,
+            threadgroup_width,  // 64 для wave64, 32 для остальных
             nsg,
             1);
     } else {
-        ggml_metal_encoder_dispatch_threadgroups(enc, ((ne01 + nr0*nsg - 1)/(nr0*nsg)), ((ne11 + nr1 - 1)/nr1), ne12*ne13, props_dev->simd_width, nsg, 1);
+        ggml_metal_encoder_dispatch_threadgroups(enc, ((ne01 + nr0*nsg - 1)/(nr0*nsg)), ((ne11 + nr1 - 1)/nr1), ne12*ne13, threadgroup_width, nsg, 1);
     }
 
     return 1;
@@ -2957,10 +2953,10 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
     //SI
-    // if (!once) {
-    //     fprintf(stderr, "%s: op=%s\n", __func__, ggml_op_name(op->op));
-    //     fflush(stderr);
-    // }
+    if (!once) {
+        fprintf(stderr, "[MUL-MAT-ROUTE]: op=%s\n",  ggml_op_name(op->op));
+        fflush(stderr);
+    }
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
 
     if (ggml_metal_op_mul_mat_use_fwht(op, props_dev->max_theadgroup_memory_size)) {
@@ -3049,20 +3045,20 @@ if (!once) {
         } else {
             nxpsg = 4;
         }
-// if (once < 5) {
-//     fprintf(stderr,
-//         "[MUL-MAT-MV] src0=%s src1=%s "
-//         "ne00=%lld ne01=%lld ne11=%lld "
-//         "nsg=%d nxpsg=%d\n",
-//         ggml_type_name(op->src[0]->type),
-//         ggml_type_name(op->src[1]->type),
-//         (long long) ne00,
-//         (long long) ne01,
-//         (long long) ne11,
-//         nsg,
-//         nxpsg);
-//     fflush(stderr);
-// }
+if (once < 5) {
+    fprintf(stderr,
+        "[MUL-MAT-MV] src0=%s src1=%s "
+        "ne00=%lld ne01=%lld ne11=%lld "
+        "nsg=%d nxpsg=%d\n",
+        ggml_type_name(op->src[0]->type),
+        ggml_type_name(op->src[1]->type),
+        (long long) ne00,
+        (long long) ne01,
+        (long long) ne11,
+        nsg,
+        nxpsg);
+    fflush(stderr);
+}
         const int16_t nypsg  = (props_dev->simd_width > 0 ? props_dev->simd_width : 32)/nxpsg; // num threads along col per simdgroup (i.e. a simdgroup processes that many src0 rows at a time)
         const int16_t r0ptg  = nypsg*nsg;         // num src0 rows per threadgroup
               int16_t r1ptg  = 4;                 // num src1 rows per threadgroup
@@ -3348,11 +3344,13 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
                 /*.nb02  =*/ nb02,
                 /*.nb03  =*/ nb03,
                 /*.ne11  =*/ ne11, // n_expert_used (bcast)
+                /*.ne12  =*/ ne12,
                 /*.nb10  =*/ nb10,
                 /*.nb11  =*/ nb11,
                 /*.nb12  =*/ nb12,
                 /*.nb13  =*/ nb13,
                 /*.ne20  =*/ ne20, // n_expert_used
+                /*.ne21  =*/ ne21, // n_tokens for MoE
                 /*.ne0   =*/ ne0,
                 /*.ne1   =*/ ne1,
                 /*.r2    =*/ r2,
@@ -3386,6 +3384,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
 
         const size_t smem = pipeline.smem;
 
+
         ggml_metal_kargs_mul_mv_id args = {
             /*.nei0 =*/ ne20,
             /*.nei1 =*/ ne21,
@@ -3393,6 +3392,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
             /*.ne00 =*/ ne00,
             /*.ne01 =*/ ne01,
             /*.ne02 =*/ ne02,
+            /*.ne03 =*/ ne03,
             /*.nb00 =*/ nb00,
             /*.nb01 =*/ nb01,
             /*.nb02 =*/ nb02,
