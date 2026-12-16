@@ -1136,23 +1136,23 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
 
     bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && wide_width_ok &&
                 op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
-// if (once2 < 4) {
-//     fprintf(stderr,
-//         "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
-//         "wide=%d wide_floor=%d ne0_floor=%d "
-//         "src0=%s src1=%s op=%s "
-//         "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-//         simd_width, use_mm_manual, has_tensor, narrow,
-//         wide, wide_floor, ne0_floor,
-//         ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-//         ggml_type_name(op->type),
-//         (long long) op->src[0]->ne[0],
-//         op->src[0]->nb[1],
-//         (long long) op->ne[0],
-//         (long long) op->ne[1], bc_inp);
-//     fflush(stderr);
-//     //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
-// }
+if (once2 < 4) {
+    fprintf(stderr,
+        "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
+        "wide=%d wide_floor=%d ne0_floor=%d "
+        "src0=%s src1=%s op=%s "
+        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+        simd_width, use_mm_manual, has_tensor, narrow,
+        wide, wide_floor, ne0_floor,
+        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+        ggml_type_name(op->type),
+        (long long) op->src[0]->ne[0],
+        op->src[0]->nb[1],
+        (long long) op->ne[0],
+        (long long) op->ne[1], bc_inp);
+    fflush(stderr);
+    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+}
 
     if (wide) {
         // it needs 64 accumulators, so only where the dequant leaves the registers
@@ -1242,20 +1242,22 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
                                     (tsrc0 == GGML_TYPE_Q4_K || 
                                     tsrc0 == GGML_TYPE_Q5_K || 
                                     tsrc0 == GGML_TYPE_Q6_K ||
-                                    tsrc0 == GGML_TYPE_Q8_0 ||
-                                    tsrc0 == GGML_TYPE_Q4_0 ||
-                                    tsrc0 == GGML_TYPE_Q4_1 ||
-                                    tsrc0 == GGML_TYPE_Q5_0 ||
-                                    tsrc0 == GGML_TYPE_Q5_1 ||
-                                    tsrc0 == GGML_TYPE_Q2_K ||
+                                    //tsrc0 == GGML_TYPE_Q8_0 ||
+                                    //tsrc0 == GGML_TYPE_Q4_0 ||
+                                    //tsrc0 == GGML_TYPE_Q4_1 ||
+                                    //tsrc0 == GGML_TYPE_Q5_0 ||
+                                    //tsrc0 == GGML_TYPE_Q5_1 ||
+                                    //tsrc0 == GGML_TYPE_Q2_K ||
                                     tsrc0 == GGML_TYPE_Q3_K ||
-                                    tsrc0 == GGML_TYPE_F16 ||
+                                    //tsrc0 == GGML_TYPE_F16 ||
                                     tsrc0 == GGML_TYPE_BF16) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
-                    !bc_inp && op->src[0]->ne[0] % 256 == 0 && 
+                    !bc_inp && op->src[0]->ne[0] % 256 == 0 && op->ne[1] >= 192 &&
                     (op->src[2] == nullptr || op->src[2]->ne[1] <= 1) &&  // Не MoE
                     (tsrc0 != GGML_TYPE_Q4_K || op->src[0]->nb[1] % 16 == 0);
 
+
+//SI
     if (tsrc0 == GGML_TYPE_Q3_K) {
         fprintf(stderr, "[DEBUG Q3_K] mw=%d | wide=%d | mw_rows=%d | ne[1]=%d | ne[0]=%d | nb[1]%%16=%zu\n",
                 mw, wide, mw_rows, (int)op->ne[1], (int)op->ne[0], op->src[0]->nb[1] % 16);
@@ -1413,6 +1415,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
             name, (void *) res.pipeline,
             res.nr0, res.nr1, res.nsg, res.smem);
         fflush(stderr);
+        //[MW-PIPELINE-NOT-MW] name=kernel_mul_mm_q4_K_f32_w_w64_bci=0_bco=0_ne12=1_ne13=1_r2=1_r3=1_mm=1_db=1_af=1_us=0 pipeline=0x6000010d4c10 nr0=64 nr1=64 nsg=0 smem=16384
     }
 
     res.nsg = (!has_tensor && use_mm_manual) ? ((wide || narrow) ? 4 : 8) : N_MM_SIMD_GROUP_X * N_MM_SIMD_GROUP_Y;
@@ -1688,9 +1691,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
-    if (tsrc0 == GGML_TYPE_Q4_K) {
+    if (tsrc0 == GGML_TYPE_Q3_K || tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) {
         GGML_LOG_INFO(
-            "[MUL_MAT_MV]: requested %s, cache=%s\n",
+            "[MUL_MAT_MV]: tsrc0=%s requested %s, cache=%s\n", ggml_type_name(tsrc0),
             name, res.pipeline ? "HIT" : "MISS"
         );
     }
