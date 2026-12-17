@@ -2412,10 +2412,6 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_bfloat)) {
                 return false;
             }
-            const bool wave64_mul_mat =
-                has_wave64_decode &&
-                op->src[0] != NULL &&
-                op->src[0]->type == GGML_TYPE_Q4_K;
 
             has_mul_mat_reduction =
                 has_simdgroup_reduction || wave64_mul_mat;
@@ -2430,14 +2426,53 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
                 ggml_metal_op_mul_mat_use_fwht(op, dev->props.max_theadgroup_memory_size)) {
                 return has_simdgroup_reduction;
             }
-            if (!has_simdgroup_reduction) {
-                return dev->props.simd_width > 0 && ggml_metal_supports_mul_mat_wide(op);
+            // Если есть simdgroup (Apple Silicon / RDNA), используем стандартный путь
+            if (has_simdgroup_reduction) {
+                return ggml_metal_supports_mul_mat_op(
+                        has_simdgroup_reduction, op, true,
+                        ggml_metal_op_mul_mat_use_mm(op, has_simdgroup_mm));
             }
-            return ggml_metal_supports_mul_mat_op(
-                    has_mul_mat_reduction, op, true,
-                    ggml_metal_op_mul_mat_use_mm(op, has_simdgroup_mm));
+
+            // === WAVE64 PATH (Polaris / RX 570) ===
+            // wave64 prefill: the manual tiled mul_mm (batched). Mirror the dispatch check.
+            const bool prefill =
+                use_mm_manual &&
+                !ggml_is_transposed(op->src[0]) && !ggml_is_transposed(op->src[1]) &&
+                op->src[0]->ne[0] >= 64 && op->src[1]->ne[1] > 8;
+
+            // wave64 decode: the width-parameterized mat-vec kernels.
+            // ОБРАТИТЕ ВНИМАНИЕ: здесь явно указан GGML_TYPE_Q3_K!
+            const bool decode =
+                has_wave64_decode && op->src[0]->ne[0] >= 32 &&
+                (op->src[0]->type == GGML_TYPE_F16 ||
+                 op->src[0]->type == GGML_TYPE_F32 ||
+                 op->src[0]->type == GGML_TYPE_BF16 ||
+                 op->src[0]->type == GGML_TYPE_Q8_0 ||
+                 op->src[0]->type == GGML_TYPE_Q4_K ||
+                 op->src[0]->type == GGML_TYPE_Q5_K ||
+                 op->src[0]->type == GGML_TYPE_Q6_K ||
+                 op->src[0]->type == GGML_TYPE_Q2_K ||
+                 op->src[0]->type == GGML_TYPE_Q3_K ||
+                 op->src[0]->type == GGML_TYPE_MXFP4 ||
+                 op->src[0]->type == GGML_TYPE_IQ2_XXS ||
+                 op->src[0]->type == GGML_TYPE_IQ2_XS ||
+                 op->src[0]->type == GGML_TYPE_IQ3_XXS ||
+                 op->src[0]->type == GGML_TYPE_IQ3_S ||
+                 op->src[0]->type == GGML_TYPE_IQ2_S ||
+                 op->src[0]->type == GGML_TYPE_IQ1_S ||
+                 op->src[0]->type == GGML_TYPE_IQ1_M ||
+                 op->src[0]->type == GGML_TYPE_IQ4_NL ||
+                 op->src[0]->type == GGML_TYPE_IQ4_XS ||
+                 op->src[0]->type == GGML_TYPE_Q4_0 ||
+                 op->src[0]->type == GGML_TYPE_Q4_1 ||
+                 op->src[0]->type == GGML_TYPE_Q5_0 ||
+                 op->src[0]->type == GGML_TYPE_Q5_1 ||
+                 op->src[0]->type == GGML_TYPE_Q1_0 ||
+                 op->src[0]->type == GGML_TYPE_Q2_0);
+
+            return prefill || decode;
         }
-        case GGML_OP_MUL_MAT_ID:
+        case GGML_OP_MUL_MAT_ID: {
             if (op->type != GGML_TYPE_F32) { // the kernels write an F32 result
                 return false;
             }
@@ -2447,13 +2482,40 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             if (op->src[0]->type == GGML_TYPE_F8_E4M3 && op->src[0]->ne[0] % 32 != 0) {
                 return false;
             }
-            if (!has_simdgroup_reduction) {
-                return dev->props.simd_width > 0 && ggml_metal_supports_mul_mat_wide(op);
+            if (has_simdgroup_reduction) {
+                return ggml_metal_supports_mul_mat_op(
+                        has_simdgroup_reduction, op, false,
+                        ggml_metal_op_mul_mat_id_use_mm(op, has_simdgroup_mm));
             }
-
-            return ggml_metal_supports_mul_mat_op(
-                    has_simdgroup_reduction, op, false,
-                    ggml_metal_op_mul_mat_id_use_mm(op, has_simdgroup_mm));
+                    // wave64: mul_mv_id reuses the width-parameterized decode impls and the
+            // manual mm_id prefill uses virtual 32-wide indices; both run on the GPU.
+            return has_wave64_decode && op->src[0]->ne[0] >= 32 &&
+                (op->src[0]->type == GGML_TYPE_F16 ||
+                 op->src[0]->type == GGML_TYPE_F32 ||
+                 op->src[0]->type == GGML_TYPE_BF16 ||
+                 op->src[0]->type == GGML_TYPE_Q8_0 ||
+                 op->src[0]->type == GGML_TYPE_Q4_K ||
+                 op->src[0]->type == GGML_TYPE_Q5_K ||
+                 op->src[0]->type == GGML_TYPE_Q6_K ||
+                 op->src[0]->type == GGML_TYPE_Q2_K ||
+                 op->src[0]->type == GGML_TYPE_Q3_K ||
+                 op->src[0]->type == GGML_TYPE_MXFP4 ||
+                 op->src[0]->type == GGML_TYPE_IQ2_XXS ||
+                 op->src[0]->type == GGML_TYPE_IQ2_XS ||
+                 op->src[0]->type == GGML_TYPE_IQ3_XXS ||
+                 op->src[0]->type == GGML_TYPE_IQ3_S ||
+                 op->src[0]->type == GGML_TYPE_IQ2_S ||
+                 op->src[0]->type == GGML_TYPE_IQ1_S ||
+                 op->src[0]->type == GGML_TYPE_IQ1_M ||
+                 op->src[0]->type == GGML_TYPE_IQ4_NL ||
+                 op->src[0]->type == GGML_TYPE_IQ4_XS ||
+                 op->src[0]->type == GGML_TYPE_Q4_0 ||
+                 op->src[0]->type == GGML_TYPE_Q4_1 ||
+                 op->src[0]->type == GGML_TYPE_Q5_0 ||
+                 op->src[0]->type == GGML_TYPE_Q5_1 ||
+                 op->src[0]->type == GGML_TYPE_Q1_0 ||
+                 op->src[0]->type == GGML_TYPE_Q2_0);
+        }
         case GGML_OP_CPY:
         case GGML_OP_DUP:
         case GGML_OP_CONT:
