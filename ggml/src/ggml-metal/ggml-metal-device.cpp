@@ -1665,13 +1665,13 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                             (tsrc0 == GGML_TYPE_Q4_K || 
                             tsrc0 == GGML_TYPE_Q5_K || 
                             tsrc0 == GGML_TYPE_Q6_K ||
-                            //tsrc0 == GGML_TYPE_Q2_K ||
-                            tsrc0 == GGML_TYPE_Q3_K //||
-                            // tsrc0 == GGML_TYPE_Q8_0 ||
-                            // tsrc0 == GGML_TYPE_Q4_0 ||
-                            // tsrc0 == GGML_TYPE_Q4_1 ||
-                            // tsrc0 == GGML_TYPE_Q5_0 ||
-                            //tsrc0 == GGML_TYPE_Q5_1
+                            tsrc0 == GGML_TYPE_Q2_K ||
+                            tsrc0 == GGML_TYPE_Q3_K ||
+                            tsrc0 == GGML_TYPE_Q8_0 ||
+                            tsrc0 == GGML_TYPE_Q4_0 ||
+                            tsrc0 == GGML_TYPE_Q4_1 ||
+                            tsrc0 == GGML_TYPE_Q5_0 ||
+                            tsrc0 == GGML_TYPE_Q5_1
                         );
 
     const char * id_prefix = use_w64_id ? "_id" : "";
