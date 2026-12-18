@@ -1437,7 +1437,7 @@ if (once2 < 4) {
 
     return res;
 }
-
+static int once4 = 0;
 ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_metal_library_t lib, const ggml_tensor * op) {
     GGML_TENSOR_LOCALS( int32_t, ne0, op->src[0], ne);
     GGML_TENSOR_LOCALS( int32_t, ne1, op->src[1], ne);
@@ -1705,11 +1705,15 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
-    if (tsrc0 == GGML_TYPE_Q3_K || tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) {
-        GGML_LOG_INFO(
-            "[MUL_MAT_MV]: tsrc0=%s requested %s, cache=%s\n", ggml_type_name(tsrc0),
-            name, res.pipeline ? "HIT" : "MISS"
-        );
+    if (once4++ < 4) {
+        if (tsrc0 == GGML_TYPE_Q3_K || tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) {
+            GGML_LOG_INFO(
+                "[MUL_MAT_MV]: tsrc0=%s requested %s, cache=%s\n", ggml_type_name(tsrc0),
+                name, res.pipeline ? "HIT" : "MISS"
+            );
+            //[MUL_MAT_MV]: tsrc0=q4_K requested kernel_mul_mv_id_q4_K_f32_w64_nsg=1_ne12=1_r2=1_r3=1_split=0_nw=64, cache=HIT
+            //[MUL_MAT_MV]: tsrc0=q6_K requested kernel_mul_mv_id_q6_K_f32_w64_nsg=2_ne12=1_r2=1_r3=1_split=0_nw=32, cache=MISS
+        }
     }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
