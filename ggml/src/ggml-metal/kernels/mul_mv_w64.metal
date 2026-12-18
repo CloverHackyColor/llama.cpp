@@ -8845,17 +8845,19 @@ kernel void kernel_mul_mv_id_w64(
         /*.ne00 =*/ args.ne00,
         /*.ne01 =*/ args.ne01,
         /*.ne02 =*/ 1, // args.ne02,
+        /*.ne03 =*/ args.ne03,
         /*.nb00 =*/ args.nb00,
         /*.nb01 =*/ args.nb01,
         /*.nb02 =*/ args.nb02,
-        /*.nb03 =*/ args.nb02, // args.ne02 == 1
+        /*.nb03 =*/ args.nb03, // args.ne02 == 1
         /*.ne10 =*/ args.ne10,
         /*.ne11 =*/ 1, // args.ne11,
         /*.ne12 =*/ 1, // args.ne12,
+        /*.ne13 =*/ args.ne13,
         /*.nb10 =*/ args.nb10,
         /*.nb11 =*/ args.nb11,
         /*.nb12 =*/ args.nb12,
-        /*.nb13 =*/ args.nb12, // ne12 == 1
+        /*.nb13 =*/ args.nb13, // ne12 == 1
         /*.ne0  =*/ args.ne0,
         /*.ne1  =*/ 1, // args.ne1,
         /*.nr0  =*/ args.nr0,

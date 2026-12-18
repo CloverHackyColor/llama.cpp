@@ -2713,6 +2713,7 @@ static int ggml_metal_op_mul_mat_mma(ggml_metal_op_t ctx, int idx) {
         /*.ne00  =*/ ne00,
         /*.ne01  =*/ ne01,
         /*.ne02  =*/ ne02,
+        /*.ne03  =*/ ne03,
         /*.nb00  =*/ nb00,
         /*.nb01  =*/ nb01,
         /*.nb02  =*/ nb02,
@@ -2720,6 +2721,7 @@ static int ggml_metal_op_mul_mat_mma(ggml_metal_op_t ctx, int idx) {
         /*.ne10  =*/ ne10,
         /*.ne11  =*/ ne11,
         /*.ne12  =*/ ne12,
+        /*.ne13  =*/ ne13,
         /*.nb10  =*/ nb10,
         /*.nb11  =*/ nb11,
         /*.nb12  =*/ nb12,
@@ -2783,6 +2785,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
         /*.ne00 =*/ ne00,
         /*.ne01 =*/ ne01,
         /*.ne02 =*/ ne02,
+        /*.ne03 =*/ ne03,
         /*.nb00 =*/ nb00,
         /*.nb01 =*/ nb01,
         /*.nb02 =*/ nb02,
@@ -2790,6 +2793,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
         /*.ne10 =*/ ne10,
         /*.ne11 =*/ ne11,
         /*.ne12 =*/ ne12,
+        /*.ne13 =*/ ne13,
         /*.nb10 =*/ nb10,
         /*.nb11 =*/ nb11,
         /*.nb12 =*/ nb12,
@@ -2953,10 +2957,10 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
     //SI
-    if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
-        fprintf(stderr, "[MUL-MAT-ROUTE]: op=%s tsrc0=%s\n",  ggml_op_name(op->op), ggml_type_name(op->src[0]->type));
-        fflush(stderr);
-    }
+    // if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
+    //     fprintf(stderr, "[MUL-MAT-ROUTE]: op=%s tsrc0=%s\n",  ggml_op_name(op->op), ggml_type_name(op->src[0]->type));
+    //     fflush(stderr);
+    // }
     const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
 
     if (ggml_metal_op_mul_mat_use_fwht(op, props_dev->max_theadgroup_memory_size)) {
@@ -2989,21 +2993,21 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
 
     const int16_t r2 = ne12/ne02;
     const int16_t r3 = ne13/ne03;
-if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
-    fprintf(stderr,
-        "[MUL-MAT-ROUTE] src0=%s src1=%s "
-        "ne00=%lld ne01=%lld ne11=%lld "
-        "simdgroup_mm=%d use_mm=%d\n",
-        ggml_type_name(op->src[0]->type),
-        ggml_type_name(op->src[1]->type),
-        (long long) ne00,
-        (long long) ne01,
-        (long long) ne11,
-        props_dev->has_simdgroup_mm,
-        ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm));
-    fflush(stderr);
-    //[MUL-MAT-ROUTE] src0=q5_K src1=f32 ne00=5120 ne01=1024 ne11=512 simdgroup_mm=0 use_mm=0
-}
+// if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
+//     fprintf(stderr,
+//         "[MUL-MAT-ROUTE] src0=%s src1=%s "
+//         "ne00=%lld ne01=%lld ne11=%lld "
+//         "simdgroup_mm=%d use_mm=%d\n",
+//         ggml_type_name(op->src[0]->type),
+//         ggml_type_name(op->src[1]->type),
+//         (long long) ne00,
+//         (long long) ne01,
+//         (long long) ne11,
+//         props_dev->has_simdgroup_mm,
+//         ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm));
+//     fflush(stderr);
+//     //[MUL-MAT-ROUTE] src0=q5_K src1=f32 ne00=5120 ne01=1024 ne11=512 simdgroup_mm=0 use_mm=0
+// }
     // first try to use small-batch mat-mv kernels
     // these should be efficient for BS [2, ~8]
     if (op->src[1]->type == GGML_TYPE_F32 && (ne00%128 == 0) &&
@@ -3055,20 +3059,20 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
             nxpsg = 4;
         }
 
-        if (once < 5) {
-            fprintf(stderr,
-                "[MUL-MAT-MV] src0=%s src1=%s "
-                "ne00=%lld ne01=%lld ne11=%lld "
-                "nsg=%d nxpsg=%d\n",
-                ggml_type_name(op->src[0]->type),
-                ggml_type_name(op->src[1]->type),
-                (long long) ne00,
-                (long long) ne01,
-                (long long) ne11,
-                nsg,
-                nxpsg);
-            fflush(stderr);
-        }
+        // if (once < 5) {
+        //     fprintf(stderr,
+        //         "[MUL-MAT-MV] src0=%s src1=%s "
+        //         "ne00=%lld ne01=%lld ne11=%lld "
+        //         "nsg=%d nxpsg=%d\n",
+        //         ggml_type_name(op->src[0]->type),
+        //         ggml_type_name(op->src[1]->type),
+        //         (long long) ne00,
+        //         (long long) ne01,
+        //         (long long) ne11,
+        //         nsg,
+        //         nxpsg);
+        //     fflush(stderr);
+        // }
 
         const int16_t nypsg  = (props_dev->simd_width > 0 ? props_dev->simd_width : 32)/nxpsg; // num threads along col per simdgroup (i.e. a simdgroup processes that many src0 rows at a time)
         const int16_t r0ptg  = nypsg*nsg;         // num src0 rows per threadgroup
@@ -3097,6 +3101,7 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
             /*.ne00  =*/ ne00,
             /*.ne01  =*/ ne01,
             /*.ne02  =*/ ne02,
+            /*.ne03  =*/ ne03,
             /*.nb00  =*/ nb00,
             /*.nb01  =*/ nb01,
             /*.nb02  =*/ nb02,
@@ -3104,6 +3109,7 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
             /*.ne10  =*/ ne10,
             /*.ne11  =*/ ne11,
             /*.ne12  =*/ ne12,
+            /*.ne13  =*/ ne13,
             /*.nb10  =*/ nb10,
             /*.nb11  =*/ nb11,
             /*.nb12  =*/ nb12,
@@ -3130,7 +3136,8 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
                 ne11 > 8 &&
                 ne00 >= 32 &&
                 (op->src[0]->type == GGML_TYPE_Q4_K ||
-                    op->src[0]->type == GGML_TYPE_Q3_K ||
+                 op->src[0]->type == GGML_TYPE_Q3_K ||
+                 op->src[0]->type == GGML_TYPE_Q5_K ||
                 op->src[0]->type == GGML_TYPE_Q6_K) &&
                 op->src[1]->type == GGML_TYPE_F32
             )
@@ -3155,6 +3162,7 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
             /*.nb02 =*/ nb02,
             /*.nb03 =*/ nb03,
             /*.ne12 =*/ ne12,
+            /*.ne13 =*/ ne13,
             /*.nb10 =*/ nb10,
             /*.nb11 =*/ nb11,
             /*.nb12 =*/ nb12,
@@ -3182,25 +3190,25 @@ if (op->src[0]->type == GGML_TYPE_Q3_K && once < 5) {
         const int sgw = pipeline.sgw ? pipeline.sgw : 32;
 
 
-        if (once < 5) {
-            fprintf(stderr, "[MUL_MAT_IMPL]: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
-            fflush(stderr);
-            //[MUL_MAT_IMPL]: ne01 =   1024, ne11 =    512, nr0 =     64, nr1 =     64, nsg =      1, sgw =     64
-        }
+        // if (once < 5) {
+        //     fprintf(stderr, "[MUL_MAT_IMPL]: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
+        //     fflush(stderr);
+        //     //[MUL_MAT_IMPL]: ne01 =   1024, ne11 =    512, nr0 =     64, nr1 =     64, nsg =      1, sgw =     64
+        // }
 
         ggml_metal_encoder_dispatch_threadgroups(enc, ((ne11 + nr1 - 1) / nr1), ((ne01 + nr0 - 1) / nr0), ne12 * ne13, sgw, nsg, 1);
     } else if (!props_dev->has_simdgroup_mm && ggml_metal_op_mul_mat_tiled_ok(op)) {
-        if (once < 5) {
-            fprintf(stderr, "[MUL_MAT_MV_TILED]: ne01 = %6d, ne11 = %6dn", ne01, ne11);
-            fflush(stderr);
+        // if (once < 5) {
+        //     fprintf(stderr, "[MUL_MAT_MV_TILED]: ne01 = %6d, ne11 = %6dn", ne01, ne11);
+        //     fflush(stderr);
 
-        }
+        // }
         return ggml_metal_op_mul_mat_tiled(ctx, idx);
     } else {
-        if (once < 5) {
-            fprintf(stderr, "[MUL_MAT_MV_OLD]: ne01 = %6d, ne11 = %6d\n", ne01, ne11);
-            fflush(stderr);
-        }
+        // if (once < 5) {
+        //     fprintf(stderr, "[MUL_MAT_MV_OLD]: ne01 = %6d, ne11 = %6d\n", ne01, ne11);
+        //     fflush(stderr);
+        // }
         return ggml_metal_op_mul_mat_mv(ctx, idx);
     }
 once++;
@@ -3209,8 +3217,10 @@ once++;
 static int once3 = 0;
 int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
-        if (once3++ < 10) {
-             const ggml_type tsrc0 = op->src[0]->type;
+    //SI
+    const ggml_type tsrc0 = op->src[0]->type;
+        if (tsrc0 == GGML_TYPE_Q3_K && once3++ < 10) {
+             
             fprintf(stderr, "[MUL_MM]: ne01 = %6d, tsrc0=%s\n", idx, ggml_type_name(tsrc0));
             fflush(stderr);
         }
@@ -3344,6 +3354,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
         {
             ggml_metal_kargs_mul_mm_id_zero args = {
                 /*.ne0  =*/ ne0,
+                /*.ne1  =*/ ne1,
                 /*.nb1  =*/ nb1,
                 /*.nb2  =*/ nb2,
                 /*.nb21 =*/ nb21,
@@ -3424,6 +3435,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
             /*.nb00 =*/ nb00,
             /*.nb01 =*/ nb01,
             /*.nb02 =*/ nb02,
+            /*.nb03 =*/ nb03,
             /*.ne10 =*/ ne10,
             /*.ne11 =*/ ne11,
             /*.ne12 =*/ ne12,
@@ -3431,6 +3443,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
             /*.nb10 =*/ nb10,
             /*.nb11 =*/ nb11,
             /*.nb12 =*/ nb12,
+            /*.nb13 =*/ nb13,
             /*.ne0  =*/ ne0,
             /*.ne1  =*/ ne1,
             /*.nb1  =*/ nb1,
@@ -6716,6 +6729,7 @@ int ggml_metal_op_mul_mat_tiled(ggml_metal_op_t ctx, int idx) {
         /*.nb02 =*/ nb02,
         /*.nb03 =*/ nb03,
         /*.ne12 =*/ (int32_t) ne12,
+        /*.ne13 =*/ (int32_t) ne13,
         /*.nb10 =*/ nb10,
         /*.nb11 =*/ nb11,
         /*.nb12 =*/ nb12,

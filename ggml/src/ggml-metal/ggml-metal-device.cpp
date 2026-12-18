@@ -1151,7 +1151,9 @@ if (once2 < 4) {
         (long long) op->ne[0],
         (long long) op->ne[1], bc_inp);
     fflush(stderr);
-    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0 wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0 wide=1 wide_floor=8 ne0_floor=4096 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=512 bc_inp=0
+    //[MUL_MAT_IMPL]: ne01 =   8192, ne11 =    512, nr0 =     64, nr1 =     64, nsg =      1, sgw =     64
 }
 
     if (wide) {
@@ -1232,8 +1234,11 @@ if (once2 < 4) {
     const bool mw_rows = use_mm_manual && !has_tensor && !wide &&
                      op->ne[0] >= 32 &&
                      (op->ne[1] >= wide_floor ||
-                      ((tsrc0 == GGML_TYPE_Q3_K ||
+                      ((tsrc0 == GGML_TYPE_Q2_K ||
+                        tsrc0 == GGML_TYPE_Q3_K ||
                         tsrc0 == GGML_TYPE_Q4_K ||
+                        tsrc0 == GGML_TYPE_Q4_0 ||
+                        tsrc0 == GGML_TYPE_Q5_K ||
                         tsrc0 == GGML_TYPE_Q6_K) &&
                        op->ne[1] >= 64)) &&
                      !bc_inp;
@@ -1242,14 +1247,18 @@ if (once2 < 4) {
                                     (tsrc0 == GGML_TYPE_Q4_K || 
                                     tsrc0 == GGML_TYPE_Q5_K || 
                                     tsrc0 == GGML_TYPE_Q6_K ||
-                                    //tsrc0 == GGML_TYPE_Q8_0 ||
-                                    //tsrc0 == GGML_TYPE_Q4_0 ||
-                                    //tsrc0 == GGML_TYPE_Q4_1 ||
-                                    //tsrc0 == GGML_TYPE_Q5_0 ||
-                                    //tsrc0 == GGML_TYPE_Q5_1 ||
-                                    //tsrc0 == GGML_TYPE_Q2_K ||
+                                    tsrc0 == GGML_TYPE_Q8_0 ||
+                                    tsrc0 == GGML_TYPE_IQ3_XXS ||
+                                    tsrc0 == GGML_TYPE_IQ3_S ||
+                                    tsrc0 == GGML_TYPE_IQ2_S ||
+                                    tsrc0 == GGML_TYPE_IQ2_XS ||
+                                    tsrc0 == GGML_TYPE_Q4_0 ||
+                                    tsrc0 == GGML_TYPE_Q4_1 ||
+                                    tsrc0 == GGML_TYPE_Q5_0 ||
+                                    tsrc0 == GGML_TYPE_Q5_1 ||
+                                    tsrc0 == GGML_TYPE_Q2_K ||
                                     tsrc0 == GGML_TYPE_Q3_K ||
-                                    //tsrc0 == GGML_TYPE_F16 ||
+                                    tsrc0 == GGML_TYPE_F16 ||
                                     tsrc0 == GGML_TYPE_BF16) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
                     !bc_inp && op->src[0]->ne[0] % 256 == 0 && op->ne[1] >= 192 &&
@@ -1258,10 +1267,10 @@ if (once2 < 4) {
 
 
 //SI
-    if (tsrc0 == GGML_TYPE_Q3_K) {
-        fprintf(stderr, "[DEBUG Q3_K] mw=%d | wide=%d | mw_rows=%d | ne[1]=%d | ne[0]=%d | nb[1]%%16=%zu\n",
-                mw, wide, mw_rows, (int)op->ne[1], (int)op->ne[0], op->src[0]->nb[1] % 16);
-    }                
+    // if (tsrc0 == GGML_TYPE_Q3_K) {
+    //     fprintf(stderr, "[DEBUG Q3_K] mw=%d | wide=%d | mw_rows=%d | ne[1]=%d | ne[0]=%d | nb[1]%%16=%zu\n",
+    //             mw, wide, mw_rows, (int)op->ne[1], (int)op->ne[0], op->src[0]->nb[1] % 16);
+    // }                
 
     // a gradient can pass the half range: its f32 operand goes through the bfloat tile instead
     //const bool grad_bf16 = false; //acc_f32 && !w64 && ggml_get_op_params_i32(op, 1) == GGML_HINT_GRADIENT &&
@@ -1665,13 +1674,18 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                             (tsrc0 == GGML_TYPE_Q4_K || 
                             tsrc0 == GGML_TYPE_Q5_K || 
                             tsrc0 == GGML_TYPE_Q6_K ||
-                            //tsrc0 == GGML_TYPE_Q2_K ||
-                            tsrc0 == GGML_TYPE_Q3_K //||
-                            // tsrc0 == GGML_TYPE_Q8_0 ||
-                            // tsrc0 == GGML_TYPE_Q4_0 ||
-                            // tsrc0 == GGML_TYPE_Q4_1 ||
-                            // tsrc0 == GGML_TYPE_Q5_0 ||
-                            //tsrc0 == GGML_TYPE_Q5_1
+                            tsrc0 == GGML_TYPE_Q2_K ||
+                            tsrc0 == GGML_TYPE_Q3_K ||
+                            tsrc0 == GGML_TYPE_IQ2_S ||    
+                            tsrc0 == GGML_TYPE_IQ2_XS ||  
+                            tsrc0 == GGML_TYPE_IQ2_XXS ||
+                            tsrc0 == GGML_TYPE_IQ3_S ||   
+                            tsrc0 == GGML_TYPE_IQ3_XXS ||
+                            tsrc0 == GGML_TYPE_Q8_0 ||
+                            tsrc0 == GGML_TYPE_Q4_0 ||
+                            tsrc0 == GGML_TYPE_Q4_1 ||
+                            tsrc0 == GGML_TYPE_Q5_0 ||
+                            tsrc0 == GGML_TYPE_Q5_1
                         );
 
     const char * id_prefix = use_w64_id ? "_id" : "";
