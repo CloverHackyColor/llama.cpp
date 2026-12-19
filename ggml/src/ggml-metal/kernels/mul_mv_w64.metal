@@ -6,6 +6,13 @@
 #include "common.h"
 #include "dequantize.h"
 
+constant short FC_mul_mv_nsg  [[function_constant(FC_MUL_MV + 0)]];
+constant short FC_mul_mv_ne12 [[function_constant(FC_MUL_MV + 2)]];
+constant short FC_mul_mv_r2   [[function_constant(FC_MUL_MV + 3)]];
+constant short FC_mul_mv_r3   [[function_constant(FC_MUL_MV + 4)]];
+constant short FC_mul_mv_nw   [[function_constant(FC_MUL_MV + 5)]];
+constant bool  FC_mul_mv_row4 [[function_constant(FC_MUL_MV + 6)]];
+constant bool  FC_mul_mv_row8 [[function_constant(FC_MUL_MV + 7)]];
 constant bool  FC_mul_mv_align [[function_constant(FC_MUL_MV + 8)]];
 // ids of a mixed expert layer mark host-run experts with -1
 constant bool  FC_mul_mv_id_skip [[function_constant(FC_MUL_MV + 9)]];
@@ -29,13 +36,6 @@ inline uint2 mv_ld_u32x2(device const void * p) {
     return *(device const uint2 *) p;
 }
 
-constant short FC_mul_mv_nsg  [[function_constant(FC_MUL_MV + 0)]];
-constant short FC_mul_mv_ne12 [[function_constant(FC_MUL_MV + 2)]];
-constant short FC_mul_mv_r2   [[function_constant(FC_MUL_MV + 3)]];
-constant short FC_mul_mv_r3   [[function_constant(FC_MUL_MV + 4)]];
-constant short FC_mul_mv_nw   [[function_constant(FC_MUL_MV + 5)]];
-constant bool  FC_mul_mv_row4 [[function_constant(FC_MUL_MV + 6)]];
-constant bool  FC_mul_mv_row8 [[function_constant(FC_MUL_MV + 7)]];
 
 inline float block_q_n_dot_y(device const block_q1_0 * qb_curr, float sumy, thread float * yl, int il) {
     device const uint8_t * qs = qb_curr->qs + il / 8;

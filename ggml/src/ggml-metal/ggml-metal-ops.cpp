@@ -3059,20 +3059,20 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
             nxpsg = 4;
         }
 
-        // if (once < 5) {
-        //     fprintf(stderr,
-        //         "[MUL-MAT-MV] src0=%s src1=%s "
-        //         "ne00=%lld ne01=%lld ne11=%lld "
-        //         "nsg=%d nxpsg=%d\n",
-        //         ggml_type_name(op->src[0]->type),
-        //         ggml_type_name(op->src[1]->type),
-        //         (long long) ne00,
-        //         (long long) ne01,
-        //         (long long) ne11,
-        //         nsg,
-        //         nxpsg);
-        //     fflush(stderr);
-        // }
+        if (once < 5) {
+            fprintf(stderr,
+                "[MUL-MAT-MV] src0=%s src1=%s "
+                "ne00=%lld ne01=%lld ne11=%lld "
+                "nsg=%d nxpsg=%d\n",
+                ggml_type_name(op->src[0]->type),
+                ggml_type_name(op->src[1]->type),
+                (long long) ne00,
+                (long long) ne01,
+                (long long) ne11,
+                nsg,
+                nxpsg);
+            fflush(stderr);
+        }
 
         const int16_t nypsg  = (props_dev->simd_width > 0 ? props_dev->simd_width : 32)/nxpsg; // num threads along col per simdgroup (i.e. a simdgroup processes that many src0 rows at a time)
         const int16_t r0ptg  = nypsg*nsg;         // num src0 rows per threadgroup
@@ -3119,6 +3119,13 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
             /*.r2    =*/ r2,
             /*.r3    =*/ r3,
         };
+
+        if (once < 5) {
+            fprintf(stderr, "[MUL_MAT_EXT]: ne01 = %6d, ne11 = %6d, nsg = %6d\n",
+                 ne01, ne11, nsg);
+            fflush(stderr);
+
+        }
 
         ggml_metal_encoder_set_pipeline(enc, pipeline);
         ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
@@ -3190,11 +3197,11 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
         const int sgw = pipeline.sgw ? pipeline.sgw : 32;
 
 
-        // if (once < 5) {
-        //     fprintf(stderr, "[MUL_MAT_IMPL]: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
-        //     fflush(stderr);
-        //     //[MUL_MAT_IMPL]: ne01 =   1024, ne11 =    512, nr0 =     64, nr1 =     64, nsg =      1, sgw =     64
-        // }
+        if (once < 5) {
+            fprintf(stderr, "[MUL_MAT_IMPL]: ne01 = %6d, ne11 = %6d, nr0 = %6d, nr1 = %6d, nsg = %6d, sgw = %6d\n", ne01, ne11, nr0, nr1, nsg, sgw);
+            fflush(stderr);
+            //[MUL_MAT_IMPL]: ne01 =   1024, ne11 =    512, nr0 =     64, nr1 =     64, nsg =      1, sgw =     64
+        }
 
         ggml_metal_encoder_dispatch_threadgroups(enc, ((ne11 + nr1 - 1) / nr1), ((ne01 + nr0 - 1) / nr0), ne12 * ne13, sgw, nsg, 1);
     } else if (!props_dev->has_simdgroup_mm && ggml_metal_op_mul_mat_tiled_ok(op)) {
@@ -3205,25 +3212,25 @@ static int ggml_metal_op_mul_mat_impl(ggml_metal_op_t ctx, int idx) {
         // }
         return ggml_metal_op_mul_mat_tiled(ctx, idx);
     } else {
-        // if (once < 5) {
-        //     fprintf(stderr, "[MUL_MAT_MV_OLD]: ne01 = %6d, ne11 = %6d\n", ne01, ne11);
-        //     fflush(stderr);
-        // }
+        if (once < 5) {
+            fprintf(stderr, "[MUL_MAT_MV_OLD]: ne01 = %6d, ne11 = %6d\n", ne01, ne11);
+            fflush(stderr);
+        }
         return ggml_metal_op_mul_mat_mv(ctx, idx);
     }
 once++;
     return 1;
 }
-static int once3 = 0;
+//static int once3 = 0;
 int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
     //SI
     const ggml_type tsrc0 = op->src[0]->type;
-        if (tsrc0 == GGML_TYPE_Q3_K && once3++ < 10) {
+        // if (tsrc0 == GGML_TYPE_Q3_K && once3++ < 10) {
              
-            fprintf(stderr, "[MUL_MM]: ne01 = %6d, tsrc0=%s\n", idx, ggml_type_name(tsrc0));
-            fflush(stderr);
-        }
+        //     fprintf(stderr, "[MUL_MM]: ne01 = %6d, tsrc0=%s\n", idx, ggml_type_name(tsrc0));
+        //     fflush(stderr);
+        // }
 
     const int n_fuse = ggml_metal_op_mul_mat_impl(ctx, idx);
 
@@ -3269,6 +3276,7 @@ size_t ggml_metal_op_mul_mat_id_extra_ids(const ggml_tensor * op) {
     return ggml_type_size(GGML_TYPE_I32)*(ne20*ne21 + ne02);
 }
 
+static int once5=0;
 static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
 
@@ -3285,6 +3293,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
     GGML_TENSOR_LOCALS(uint64_t, nb2, op->src[2], nb);
     GGML_TENSOR_LOCALS( int32_t, ne,  op,         ne);
     GGML_TENSOR_LOCALS(uint64_t, nb,  op,         nb);
+
 
     // src2 = ids
     GGML_ASSERT(op->src[2]->type == GGML_TYPE_I32);
@@ -3453,6 +3462,12 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
         if (ggml_is_quantized(op->src[0]->type)) {
             GGML_ASSERT(ne00 >= nsg*nr0);
         }
+
+     //SI
+    if (once5++ < 2) {
+        fprintf(stderr, "[MUL_MAT_ID_IMPL]: sizeof args=%zu\n", sizeof(args));
+        fflush(stderr);
+    }
 
         ggml_metal_encoder_set_pipeline(enc, pipeline);
         ggml_metal_encoder_set_bytes(enc, &args, sizeof(args), 0);

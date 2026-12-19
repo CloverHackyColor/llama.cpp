@@ -36,6 +36,19 @@ bool ggml_metal_op_mul_mat_use_mm(const struct ggml_tensor * op, bool has_simdgr
     const int64_t ne00 = op->src[0]->ne[0];
     const int64_t ne11 = op->src[1]->ne[1];
 
+    const ggml_type tsrc0 = op->src[0]->type;
+
+    // === ПАТЧ ДЛЯ POLARIS (BF16) ===
+    // Если тип данных BF16, мы принудительно направляем операцию в mul_mm.
+    // Мы намеренно убираем требования (ne11 > 8) и (has_simdgroup_mm), 
+    // чтобы захватить и фазу генерации (decode, где ne11 == 1), 
+    // так как только в mul_mm у нас реализована эмуляция через bf16e.
+    if (tsrc0 == GGML_TYPE_BF16) {
+        return !ggml_is_transposed(op->src[0]) &&
+               !ggml_is_transposed(op->src[1]) &&
+               ne00 >= 32; 
+    }
+
     return !ggml_is_transposed(op->src[0]) &&
            !ggml_is_transposed(op->src[1]) &&
            has_simdgroup_mm && ne11 > 8 && ne00 >= 32;
@@ -45,6 +58,20 @@ bool ggml_metal_op_mul_mat_id_use_mm(const struct ggml_tensor * op, bool has_sim
     const int64_t ne00 = op->src[0]->ne[0];
     const int64_t ne02 = op->src[0]->ne[2];
     const int64_t ne21 = op->src[2]->ne[1];
+
+    const ggml_type tsrc0 = op->src[0]->type;
+
+    // === ПАТЧ ДЛЯ POLARIS (BF16) ===
+    // Если тип данных BF16, принудительно используем mul_mm_id,
+    // так как только там у нас реализована эмуляция через bf16e.
+    // Игнорируем has_simdgroup_mm (его нет на Polaris) и жесткие пороги ne21,
+    // чтобы захватить и фазу генерации (decode).
+    if (tsrc0 == GGML_TYPE_BF16) {
+        return !ggml_is_transposed(op->src[0]) &&
+               !ggml_is_transposed(op->src[1]) &&
+               ne00 >= 64 && ne02 <= 1024; 
+    }
+    // ===============================
 
     return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= 32;
 }

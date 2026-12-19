@@ -626,7 +626,7 @@ typedef struct {
     uint64_t nb2;
     uint64_t nb21;
 } ggml_metal_kargs_mul_mm_id_zero;
-#pragma pack(push, 1)
+
 typedef struct {
     int32_t  ne00;
     int32_t  ne02;
@@ -646,7 +646,7 @@ typedef struct {
     int16_t  r2;
     int16_t  r3;
 } ggml_metal_kargs_mul_mm_id;
-#pragma pack(pop)
+
 typedef struct {
     int32_t  nei0;
     int32_t  nei1;
