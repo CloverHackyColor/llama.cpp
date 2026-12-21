@@ -21,6 +21,15 @@
 #include <random>
 #include <cinttypes>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
+
+#include <cstdio>
+
 #define SPC_DBG(fmt, ...) LOG_DBG("spec %12.*s: " fmt, 12, __func__, __VA_ARGS__)
 #define SPC_TRC(fmt, ...) LOG_TRC("spec %12.*s: " fmt, 12, __func__, __VA_ARGS__)
 #define SPC_INF(fmt, ...) LOG_INF("spec %12.*s: " fmt, 12, __func__, __VA_ARGS__)
@@ -30,6 +39,18 @@
 
 #define SPEC_VOCAB_MAX_SIZE_DIFFERENCE  128
 #define SPEC_VOCAB_CHECK_START_TOKEN_ID 5
+
+//SI
+#ifdef _WIN32
+#    define DBG_LOG(...)                             \
+        do {                                         \
+            char buf[2048];                          \
+            snprintf(buf, sizeof(buf), __VA_ARGS__); \
+            OutputDebugStringA(buf);                 \
+        } while (0)
+#else
+#    define DBG_LOG(...) fprintf(stderr, __VA_ARGS__)
+#endif
 
 // Rebuild seq_id's draft sampler at the target's temperature: rejection weighs q against p, so
 // both have to sample alike. Only temp and seed carry over; the draft keeps its own top_k.
@@ -351,9 +372,26 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
         return true;
     }
 
-    void draft(common_speculative_draft_params_vec & dparams) override {
+    void draft(common_speculative_draft_params_vec & dparams) override
+    {
         auto & ctx_dft = params.ctx_dft;
+        fprintf(stderr,
+                "\n[MTPDBG] DRAFT-BEGIN n_seq=%u n_max=%d "
+                "n_min=%d p_min=%.6f\n",
+                n_seq, params.n_max, params.n_min, params.p_min);
+        fflush(stderr);
 
+        for (int s = 0; s < n_seq; ++s) {
+            const auto & dp = dparams[s];
+
+            fprintf(stderr,
+                    "[MTPDBG] SEQ=%d drafting=%d id_last=%d "
+                    "pos0=%d result=%zu result_q=%p\n",
+                    s, dp.drafting, (int) dp.id_last, (int) dp.pos0, dp.result->size(), (void *) dp.result_q);
+
+//            fprintf(stderr, "[MTPDBG] pending_h[%d][0]=%.6f\n", s, pending_h[s][0]);
+        }
+        fflush(stderr);
         batch.clear();
 
         // keep track of which sequences are still drafting
@@ -388,6 +426,13 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
         }
 
         int ret = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+
+
+        for (int s = 0; s < n_seq; ++s) {
+            DBG_LOG("[MTPDBG] CACHE seq=%d pos_max=%d drafting=%d\n", s,
+                    (int) llama_memory_seq_pos_max(llama_get_memory(ctx_dft), s), drafting[s]);
+        }
+
         if (ret != 0) {
             SPC_ERR("llama_process returned %d\n", ret);
             return;
@@ -412,6 +457,11 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
 
                 const auto * cur_p = common_sampler_get_candidates(smpl, true);
 
+                DBG_LOG(
+                        "[MTPDBG] SAMPLE seq=%d step=%d sampled=%d "
+                        "candidates=%zu\n",
+                        seq_id, i, (int) id_sampled, cur_p->size);
+
                 const int32_t n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(ctx_dft)));
 
                 if (id_sampled < 0 || id_sampled >= n_vocab ||
@@ -430,7 +480,17 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
                 }
 
                 // add drafted token for each sequence
-                const llama_token id = dparams.at(seq_id).result_q ? id_sampled : cur_p->data[0].id;
+//                const llama_token id = dparams.at(seq_id).result_q ? id_sampled : cur_p->data[0].id;
+                if (cur_p == nullptr || cur_p->size == 0 || id_sampled < 0 || id_sampled >= n_vocab ||
+                    cur_p->data[0].id < 0 || cur_p->data[0].id >= n_vocab) {
+                    SPC_ERR("MTP INVALID SAMPLE: seq=%d step=%d sampled=%d candidates=%d top0=%d p0=%f\n", seq_id, i,
+                            id_sampled, cur_p ? (int) cur_p->size : -1, (cur_p && cur_p->size) ? cur_p->data[0].id : -1,
+                            (cur_p && cur_p->size) ? cur_p->data[0].p : -1.0f);
+
+                    drafting[seq_id] = false;
+                    n_drafting--;
+                    continue;
+                }
 
                 // only collect very high-confidence draft tokens
                 if (cur_p->data[0].p < params.p_min) {
@@ -440,11 +500,17 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
                     continue;
                 }
 
+                // add drafted token for each sequence
+                const llama_token id = dparams.at(seq_id).result_q ? id_sampled : cur_p->data[0].id;
+
                 common_sampler_accept(smpl, id, true);
 
                 auto & dp = dparams.at(seq_id);
                 auto & result = *dp.result;
-
+                DBG_LOG(
+                        "[MTPDBG] ACCEPT-DRAFT seq=%d step=%d "
+                        "id=%d p=%.8f result_before=%zu\n",
+                        seq_id, i, (int) id, cur_p->data[0].p, result.size());
                 result.push_back(id);
 
                 if (dp.result_q) {
@@ -461,18 +527,33 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
                 batch.add(id, dp.pos0 + i + 1, seq_id, true);
             }
 
+            for (int s = 0; s < n_seq; ++s) {
+                DBG_LOG(
+                        "[MTPDBG] DRAFT-STEP-END seq=%d drafted=%zu "
+                        "active=%d n_drafting=%d batch=%d\n",
+                        s, dparams[s].result->size(), drafting[s], n_drafting, batch.size());
+            }
+
             if (batch.size() == 0) {
                 break;
             }
 
             // evaluate the drafted tokens on the draft model
             ret = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            DBG_LOG("[MTPDBG] DECODE step=%d ret=%d batch=%d\n", i, ret, batch.size());
             if (ret != 0) {
                 SPC_ERR("llama_process[%d] returned %d\n", i, ret);
                 break;
             }
 
             ++i;
+        }
+
+        for (int s = 0; s < n_seq; ++s) {
+            DBG_LOG(
+                    "[MTPDBG] DRAFT-FINAL seq=%d drafted=%zu "
+                    "active=%d dp_drafting=%d\n",
+                    s, dparams[s].result->size(), drafting[s], dparams[s].drafting);
         }
 
         for (auto & dp : dparams) {
@@ -2254,6 +2335,19 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             }
 
             const float * h_tgt = dev_rows ? nullptr : llama_get_embeddings_nextn(ctx_tgt);
+            DBG_LOG(
+                    "\n[MTPDBG] PROCESS: batch=%d embd=%d "
+                    "mem_shared=%d chain=%d layers=%d\n",
+                    n_tokens, n_embd, is_mem_shared, chain_heads, n_mtp_layers);
+
+            DBG_LOG("[MTPDBG] h_tgt=%p dev_rows=%d\n", (const void *) h_tgt, dev_rows);
+
+            for (int k = 0; k < n_tokens; ++k) {
+                const auto & t = batch_in.tokens[k];
+
+                DBG_LOG("[MTPDBG] INPUT k=%d seq=%d pos=%d id=%d output=%d\n", k, t.seq_id, (int) t.pos[0],
+                        (int) t.id, t.output);
+            }
 
             for (int k = 0; k < n_tokens; ++k) {
                 const auto & t = batch_in.tokens[k];
@@ -2345,6 +2439,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
             std::memcpy(pending_h[seq_id].data(),
                     verify_h[seq_id].data() + (size_t) (h_rows - 1) * n_embd, row_bytes);
+        }
+
+        for (int s = 0; s < n_seq; ++s) {
+            DBG_LOG(
+                    "[MTPDBG] PROCESS-END seq=%d beg=%d end=%d "
+                    "verify_rows=%d pending_h[0]=%.6f\n",
+                    s, i_batch_beg[s], i_batch_end[s], verify_h_rows[s], pending_h[s].empty() ? 0.0f : pending_h[s][0]);
         }
 
         return true;
@@ -3667,7 +3768,8 @@ void common_speculative_reset(common_speculative * spec)
     }
 }
 
-bool common_speculative_process(common_speculative * spec, const common_batch & batch) {
+bool common_speculative_process(common_speculative * spec, const common_batch & batch)
+{
     bool result = true;
 
     if (spec == nullptr) {
@@ -3681,12 +3783,18 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
     return result;
 }
 
-void common_speculative_draft(common_speculative * spec) {
+void common_speculative_draft(common_speculative * spec)
+{
+
     if (spec == nullptr) {
         return;
     }
 
     auto & dparams = spec->dparams;
+
+    DBG_LOG("\n[SPECDBG] ENTER common_speculative_draft: impls=%zu dparams=%zu\n", spec->impls.size(),
+            dparams.size());
+  
 
     {
         int n_drafting = 0;
@@ -3707,7 +3815,19 @@ void common_speculative_draft(common_speculative * spec) {
     for (auto & impl : spec->impls) {
         {
             common_time_meas tm(impl->t_draft_us, !impl->gen_perf);
+
+            DBG_LOG("[SPECDBG] BEFORE impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
+          
             impl->draft(dparams);
+            DBG_LOG("[SPECDBG] RETURN impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
+            
+
+            for (int s = 0; s < (int) dparams.size(); ++s) {
+                DBG_LOG("[SPECDBG] AFTER impl=%s seq=%d drafting=%d result=%zu\n",
+                        common_speculative_type_to_str(impl->type).c_str(), s, dparams[s].drafting,
+                        dparams[s].result->size());
+            }
+
             impl->n_call_draft++;
         }
 
@@ -3771,8 +3891,12 @@ void common_speculative_draft(common_speculative * spec) {
     }
 }
 
-void common_speculative_accept(common_speculative * spec, llama_seq_id seq_id, uint16_t n_accepted) {
+void common_speculative_accept(common_speculative * spec, llama_seq_id seq_id, uint16_t n_accepted)
+{
     common_speculative_impl * impl = spec->impl_last[seq_id];
+
+    DBG_LOG("[SPECDBG] ACCEPT seq=%d n_accepted=%u impl=%s\n", seq_id, n_accepted,
+            impl ? common_speculative_type_to_str(impl->type).c_str() : "NULL");
 
     if (impl == nullptr) {
         GGML_ASSERT(n_accepted == 0);
