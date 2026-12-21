@@ -1973,11 +1973,11 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
     const bool has_simdgroup_reduction = dev->props.has_simdgroup_reduction;
     const bool has_bfloat              = dev->props.has_bfloat;
     const bool has_wave64_decode       = dev->props.wave64_decode;
-
+    const bool use_mm_manual = dev->props.use_mm_manual;
 
  //   const bool has_mul_mat_reduction = has_simdgroup_reduction || wave64_mul_mat;
  //   const bool has_mul_mat_reduction = has_simdgroup_reduction || has_wave64_decode;
-    bool has_mul_mat_reduction = has_simdgroup_reduction;
+ //   bool has_mul_mat_reduction = has_simdgroup_reduction;
 
     if (!has_bfloat) {
       bool bf16 = op->type == GGML_TYPE_BF16;
@@ -2412,10 +2412,15 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_bfloat)) {
                 return false;
             }
+            /*
+            const bool wave64_mul_mat =
+                has_wave64_decode &&
+                op->src[0] != NULL &&
+                op->src[0]->type == GGML_TYPE_Q4_K;
 
             has_mul_mat_reduction =
                 has_simdgroup_reduction || wave64_mul_mat;
-
+*/
             if (op->src[0]->type == GGML_TYPE_F8_E4M3 && op->src[0]->ne[0] % 32 != 0) {
                 return false;
             }
@@ -2487,7 +2492,8 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
                         has_simdgroup_reduction, op, false,
                         ggml_metal_op_mul_mat_id_use_mm(op, has_simdgroup_mm));
             }
-                    // wave64: mul_mv_id reuses the width-parameterized decode impls and the
+
+            // wave64: mul_mv_id reuses the width-parameterized decode impls and the
             // manual mm_id prefill uses virtual 32-wide indices; both run on the GPU.
             return has_wave64_decode && op->src[0]->ne[0] >= 32 &&
                 (op->src[0]->type == GGML_TYPE_F16 ||

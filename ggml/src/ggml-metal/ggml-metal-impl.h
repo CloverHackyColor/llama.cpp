@@ -106,6 +106,12 @@
 #define N_R0_IQ4_XS 2
 #define N_SG_IQ4_XS 2
 
+#define N_R0_ID_Q4_K   4
+#define N_R0_ID_Q5_K   4
+#define N_R0_ID_Q6_K   4
+#define N_R0_ID_IQ4_XS 4
+#define N_R0_ID_SHORT_MAX 1024
+
 #define N_R0_TQ2_0 4
 #define N_SG_TQ2_0 2
 
@@ -545,6 +551,7 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -559,6 +566,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
@@ -566,6 +574,7 @@ typedef struct {
     int32_t  ne10;
     int32_t  ne11;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -581,6 +590,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
@@ -588,6 +598,7 @@ typedef struct {
     int32_t  ne10;
     int32_t  ne11;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -610,11 +621,12 @@ typedef struct {
 
 typedef struct {
     int32_t  ne0;
+    int32_t  ne1;
     uint64_t nb1;
     uint64_t nb2;
     uint64_t nb21;
 } ggml_metal_kargs_mul_mm_id_zero;
-#pragma pack(push, 1)
+
 typedef struct {
     int32_t  ne00;
     int32_t  ne02;
@@ -634,7 +646,7 @@ typedef struct {
     int16_t  r2;
     int16_t  r3;
 } ggml_metal_kargs_mul_mm_id;
-#pragma pack(pop)
+
 typedef struct {
     int32_t  nei0;
     int32_t  nei1;
@@ -646,6 +658,7 @@ typedef struct {
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
+    uint64_t nb03;
     int32_t  ne10;
     int32_t  ne11;
     int32_t  ne12;
@@ -653,6 +666,7 @@ typedef struct {
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
+    uint64_t nb13;
     int32_t  ne0;
     int32_t  ne1;
     uint64_t nb1;
