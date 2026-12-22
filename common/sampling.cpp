@@ -636,27 +636,70 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
         std::vector<std::pair<float, llama_token>> top;
         top.reserve(n_vocab);
 
+        int n_nan = 0;
+        int n_inf = 0;
+        int n_zero = 0;
+        int n_nonzero = 0;
+        float min_logit = INFINITY;
+        float max_logit = -INFINITY;
+
         for (int i = 0; i < n_vocab; ++i) {
-            top.emplace_back(logits[i], i);
+            const float v = logits[i];
+
+            if (std::isnan(v)) {
+                ++n_nan;
+            } else if (std::isinf(v)) {
+                ++n_inf;
+            } else {
+                if (v == 0.0f) {
+                    ++n_zero;
+                } else {
+                    ++n_nonzero;
+                }
+
+                min_logit = std::min(min_logit, v);
+                max_logit = std::max(max_logit, v);
+            }
+            top.emplace_back(v, i);
         }
+
+        fprintf(stderr,
+            "[LOGITDBG] idx=%d vocab=%d NaN=%d Inf=%d zero=%d nonzero=%d min=%g max=%g\n",
+            idx, n_vocab, n_nan, n_inf, n_zero, n_nonzero,
+            min_logit, max_logit);
+
+        const size_t count = std::min<size_t>(10, top.size());
 
         std::partial_sort(
             top.begin(),
-            top.begin() + 5,
+            top.begin() + count,
             top.end(),
             [](const auto & a, const auto & b) {
                 return a.first > b.first;
             }
         );
+        fprintf(stderr,
+            "[LOGITDBG] after partial_sort\n");
+        const llama_vocab * vocab = llama_model_get_vocab(llama_get_model(ctx));
 
-     //   fprintf(stderr, "[DEBUG-LOGITS] idx=%d top5:", idx);
+        fprintf(stderr,
+            "\n[LOGITDBG] idx=%d top%d NaN=%d Inf=%d\n",
+            idx, (int)count, n_nan, n_inf);
 
-        // for (int i = 0; i < 5; ++i) {
-        //     fprintf(stderr, " %d:%.6f",
-        //         top[i].second, top[i].first);
-        // }
+        for (size_t i = 0; i < count; ++i) {
+            const llama_token token = top[i].second;
 
-        // fprintf(stderr, "\n");
+            fprintf(stderr,
+                "[LOGITDBG] rank=%zu id=%d logit=%.6f text=%s attr=%d\n",
+                i + 1,
+                (int)token,
+                top[i].first,
+                llama_vocab_get_text(vocab, token),
+                (int)llama_vocab_get_attr(vocab, token)
+            );
+        }
+    } else {
+        fprintf(stderr, "[LOGITDBG] logits=null idx=%d\n", idx);
     }
 
     // Check if a backend sampler has already sampled a token in which case we
