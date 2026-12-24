@@ -433,6 +433,7 @@ typedef struct {
 
 typedef struct {
     int32_t  ne11;
+    int32_t  ne12;
     int32_t  ne_12_2; // assume K and V are same shape
     int32_t  ne_12_3;
     uint64_t nb11;
@@ -441,6 +442,7 @@ typedef struct {
     uint64_t nb21;
     uint64_t nb22;
     uint64_t nb23;
+    int32_t  ne30;
     int32_t  ne31;
     int32_t  ne32;
     int32_t  ne33;
@@ -461,6 +463,7 @@ typedef struct {
 } ggml_metal_kargs_flash_attn_ext_blk;
 
 typedef struct {
+    int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
     int32_t  ne03;
@@ -468,6 +471,7 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne11;
+    int32_t  ne12;
     int32_t  ne_12_2; // assume K and V are same shape
     int32_t  ne_12_3;
     int32_t  ns10;
@@ -475,15 +479,18 @@ typedef struct {
     uint64_t nb12;
     uint64_t nb13;
     int32_t  ns20;
+    int32_t  ns21;
     uint64_t nb21;
     uint64_t nb22;
     uint64_t nb23;
+    int32_t  ne30;
     int32_t  ne31;
     int32_t  ne32;
     int32_t  ne33;
     uint64_t nb31;
     uint64_t nb32;
     uint64_t nb33;
+    int32_t  ne0;
     int32_t  ne1;
     int32_t  ne2;
     int32_t  ne3;
@@ -496,6 +503,7 @@ typedef struct {
 } ggml_metal_kargs_flash_attn_ext;
 
 typedef struct {
+    int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
     int32_t  ne03;
@@ -510,15 +518,18 @@ typedef struct {
     uint64_t nb12;
     uint64_t nb13;
     int32_t  ns20;
+    int32_t  ns21;
     uint64_t nb21;
     uint64_t nb22;
     uint64_t nb23;
+    int32_t  ne30;
     int32_t  ne31;
     int32_t  ne32;
     int32_t  ne33;
     uint64_t nb31;
     uint64_t nb32;
     uint64_t nb33;
+    int32_t  ne0;
     int32_t  ne1;
     int32_t  ne2;
     int32_t  ne3;
@@ -554,6 +565,7 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -568,6 +580,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
@@ -575,6 +588,7 @@ typedef struct {
     int32_t  ne10;
     int32_t  ne11;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -590,6 +604,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
@@ -597,6 +612,7 @@ typedef struct {
     int32_t  ne10;
     int32_t  ne11;
     int32_t  ne12;
+    int32_t  ne13;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -619,6 +635,7 @@ typedef struct {
 
 typedef struct {
     int32_t  ne0;
+    int32_t  ne1;
     uint64_t nb1;
     uint64_t nb2;
     uint64_t nb21;
@@ -631,6 +648,7 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne11;
+    int32_t  ne12;
     uint64_t nb10;
     uint64_t nb11;
     uint64_t nb12;
@@ -649,6 +667,7 @@ typedef struct {
     int32_t  ne00;
     int32_t  ne01;
     int32_t  ne02;
+    int32_t  ne03;
     uint64_t nb00;
     uint64_t nb01;
     uint64_t nb02;
