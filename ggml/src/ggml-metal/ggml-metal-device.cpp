@@ -1172,8 +1172,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     //static const int wide_ext_floor_env = 0;
     const int wide_ext_floor = 2048;
 
-    bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && wide_width_ok &&
-                op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
+    bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && 
+    wide_width_ok && op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
+
 if (once2 < 4) {
     fprintf(stderr,
         "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
@@ -1189,7 +1190,7 @@ if (once2 < 4) {
         (long long) op->ne[0],
         (long long) op->ne[1], bc_inp);
     fflush(stderr);
-    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0wide=0 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=78 bc_inp=0
+    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0 wide=1 wide_floor=8 ne0_floor=4096 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=181 bc_inp=0
 }
 
     if (wide) {
@@ -1205,7 +1206,7 @@ if (once2 < 4) {
             case GGML_TYPE_Q4_K:
             case GGML_TYPE_Q5_K:
             //case GGML_TYPE_PQ2_0:
-            //case GGML_TYPE_PTQ1_0: break;
+            case GGML_TYPE_PTQ1_0: break;
             // these leave the registers the 64 accumulators need; iq3_xxs, iq2_xs,
             // iq2_xxs and iq1_m do not, so they keep the narrow tile
 
@@ -1224,7 +1225,8 @@ if (once2 < 4) {
             case GGML_TYPE_IQ3_XXS:
                 // third floor, for the types whose dequant leaves less room: it was picked
                 // against the 32-lane tile too, so TOSH_MM_WIDE_EXT_FLOOR opens it for sweeping
-                wide = op->ne[0] >= wide_ext_floor; break;
+                wide = op->ne[0] >= wide_ext_floor;
+                break;
             // f32 has never been through this gate; the override opens it so the exclusion can
             // be measured instead of inherited
             default: wide = 0; break;
@@ -1250,7 +1252,7 @@ if (once2 < 4) {
     // reuse buys: 544 tokens 96.7 -> 104.0, 1156 112.1 -> 116.1, 2312 96.8 -> 100.7, 272 ties.
     // The half path keeps the old tile, and TOSH_MM_W64_ENABLE reaches it either way.
     const bool w64 = simd_width == 64 && use_mm_manual && !has_tensor &&
-                     op->ne[1] >= w64_floor && !acc_f32;
+                     op->ne[1] >= w64_floor;// && !acc_f32;
 
     // q4_K x f32 prefill tile in mul_mm_w64.metal (kernel_mul_mm_mw): one wave per 64x64 tile,
     // 8 rows and 8 columns per lane, the next panel staged into registers before the fma loop
@@ -1299,33 +1301,32 @@ if (once2 < 4) {
 
     const char * infix = direct ? "_tensor_direct" : (use_tensor ? "_tensor" : "");
     const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
-if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
+
+    if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
                     tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32) {
-    fprintf(stderr,
-        "[MW-CHECK] simd=%d manual=%d tensor=%d "
-        "wide=%d mw_rows=%d w64=%d mw=%d "
-        "src0=%s src1=%s op=%s "
-        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-        simd_width, use_mm_manual, has_tensor,
-        wide, mw_rows, w64, mw,
-        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-        ggml_type_name(op->type),
-        (long long) op->src[0]->ne[0],
-        op->src[0]->nb[1],
-        (long long) op->ne[0],
-        (long long) op->ne[1], bc_inp);
-    fflush(stderr);
-}
-    if (mw) {
-        snprintf(base, 256, tsrc0 == GGML_TYPE_Q4_K ? "kernel_mul_mm_mw" : "kernel_mul_mm_mw6");
-    } else {
-      if (use_tensor) {
+        fprintf(stderr,
+            "[MW-CHECK] simd=%d manual=%d tensor=%d "
+            "wide=%d mw_rows=%d w64=%d mw=%d "
+            "src0=%s src1=%s op=%s "
+            "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+            simd_width, use_mm_manual, has_tensor,
+            wide, mw_rows, w64, mw,
+            ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+            ggml_type_name(op->type),
+            (long long) op->src[0]->ne[0],
+            op->src[0]->nb[1],
+            (long long) op->ne[0],
+            (long long) op->ne[1], bc_inp);
+        fflush(stderr);
+    }
+
+    if (use_tensor) {
         snprintf(base, 256, "kernel_mul_mm%s_%s_%s%s", infix, ggml_type_name(tsrc0), ggml_type_name(tsrc1), suffix);
-      } else {
+    } else {
         snprintf(base, 256, "kernel_mul_mm_%s_%s%s%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1),
                  grad_bf16 ? "_gb" : "", wide ? "_w" : "", w64 ? "_w64" : "");
-        }
     }
+    
     // measured on 32 lanes only; the 64-lane tile lives in its own kernel
     const bool uniform_scale = (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K) && wide && !w64 &&
                                use_mm_manual && !has_tensor && simd_width == 32;
@@ -1421,10 +1422,27 @@ if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
     return res;
 }
 
-ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_metal_library_t lib, const ggml_tensor * op) {
+// The mat-vec pipeline is chosen from a formatted name: two snprintf calls, a type-name helper,
+// the library lock and a string-hash map probe. A decode token issues a few hundred mat-vecs
+// over roughly a dozen distinct shapes, so nearly every one of those is a repeat lookup.
+// Remember the resolved pipeline per shape tuple; only the first dispatch of a shape pays.
+struct mul_mv_cache_ent {
+    ggml_type t0;
+    ggml_type t1;
+    int32_t   ne00, ne01, ne02, ne03;
+    int32_t   ne11, ne12, ne13;
+    uint32_t  al;
+    uint32_t  mode;
+    ggml_metal_pipeline_with_params res;
+};
+
+static thread_local mul_mv_cache_ent g_mul_mv_cache[64];
+
+
+struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_metal_library_t lib, const ggml_tensor * op, uint32_t mode) {
     GGML_TENSOR_LOCALS( int32_t, ne0, op->src[0], ne);
     GGML_TENSOR_LOCALS( int32_t, ne1, op->src[1], ne);
-    auto * props_dev = ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
+    const auto * props_dev = ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
     const int simd_width = props_dev->simd_width;
     int nw = 32; // number of src1 rows per simdgroup
 
@@ -1437,12 +1455,39 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
 
     size_t smem = 0; // shared memory
 
+
     const ggml_type tsrc0 = op->src[0]->type;
     const ggml_type tsrc1 = op->src[1]->type;
 
-    const char * suffix = "";
+    const ggml_type cache_t0 = tsrc0;
+    const ggml_type cache_t1 = tsrc1;
 
+        // every name decision below reads these four byte strides and nothing else about the layout
+    const uint32_t cache_al = (uint32_t) ((op->src[0]->nb[1] & 1) | 
+                                          ((op->src[0]->nb[1] & 3) == 0 ? 2 : 0) |
+                                          ((op->src[0]->nb[2] & 1) == 0 ? 4 : 0) |
+                                          ((op->src[0]->nb[2] & 3) == 0 ? 8 : 0));
+
+    const uint32_t cache_h = (uint32_t) cache_t0*7u + (uint32_t) cache_t1*13u + (uint32_t) ne00*3u +
+                             (uint32_t) ne01*5u + (uint32_t) ne02*11u + (uint32_t) ne03*23u +
+                             (uint32_t) ne11*17u + (uint32_t) ne12*19u + (uint32_t) ne13*29u + cache_al*31u +
+                             mode*37u;
+
+    mul_mv_cache_ent & cache_e = g_mul_mv_cache[cache_h & 63];
+    if (cache_e.res.pipeline &&
+        cache_e.t0 == cache_t0 && cache_e.t1 == cache_t1 &&
+        cache_e.ne00 == ne00 && cache_e.ne01 == ne01 && cache_e.ne02 == ne02 && cache_e.ne03 == ne03 &&
+        cache_e.ne11 == ne11 && cache_e.ne12 == ne12 && cache_e.ne13 == ne13 && cache_e.al == cache_al &&
+        cache_e.mode == mode) {
+        return cache_e.res;
+    }
+
+    const char * suffix = "";
+    //char tname[64];
+    //const bool is_khdr = tsrc0 == GGML_TYPE_Q5_K || tsrc0 == GGML_TYPE_Q2_K || tsrc0 == GGML_TYPE_Q3_K;
     bool split = false;
+    bool w64 = false;
+    char sweep_sfx[16] = {0};
 
     // use custom matrix x vector kernel
     switch (tsrc0) {
@@ -1459,7 +1504,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nsg = std::min(4, (ne00 + 127) / 128);
                     nr0 = 2;
                     nr1 = 1;
-                    smem = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width*sizeof(float)*nr0;
+                    smem = simd_width * sizeof(float) * nr0;
                     suffix = ne00 % 4 == 0 ? "_4" : "";
                 }
             } break;
@@ -1475,34 +1520,83 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
             } break;
         case GGML_TYPE_Q4_0:
             {
-                nsg = N_SG_Q4_0;
-                nr0 = N_R0_Q4_0;
+                // eight lanes per block with four rows each: +5.8% of generation
+                if (simd_width == 64) {
+                    nsg    = 1;
+                    nr0    = 4;
+                    suffix = "_L8r4";
+                    w64    = true;
+                } else {
+                    nsg = N_SG_Q4_0;
+                    nr0 = N_R0_Q4_0;
+                }
             } break;
         case GGML_TYPE_Q4_1:
             {
-                nsg = N_SG_Q4_1;
-                nr0 = N_R0_Q4_1;
+                // four lanes per block with four rows each: +6.2% of generation
+                if (simd_width == 64) {
+                    nsg    = 1;
+                    nr0    = 4;
+                    suffix = "_L4r4";
+                    w64    = true;
+                } else {
+                    nsg = N_SG_Q4_1;
+                    nr0 = N_R0_Q4_1;
+                }
             } break;
         case GGML_TYPE_Q5_0:
             {
                 nsg = N_SG_Q5_0;
                 nr0 = N_R0_Q5_0;
+                // the 64-lane twin of this kernel lives in mul_mv_w64.metal
+                if (simd_width == 64) {
+                    w64 = true;
+                }
             } break;
         case GGML_TYPE_Q5_1:
             {
-                nsg = N_SG_Q5_1;
-                nr0 = N_R0_Q5_1;
+               if (simd_width == 32 && !props_dev->has_unified_memory) {
+                    // two lanes per block with two rows each on discrete 32-lane cards: +10% of generation
+                    nsg    = N_SG_Q5_1;
+                    nr0    = 2;
+                    suffix = "_L2r2";
+                } else {
+                    nsg = N_SG_Q5_1;
+                    nr0 = N_R0_Q5_1;
+                }
+                // the 64-lane twin of this kernel lives in mul_mv_w64.metal
+                if (simd_width == 64) {
+                    w64 = true;
+                }
             } break;
         case GGML_TYPE_Q8_0:
             {
-                nsg = N_SG_Q8_0;
-                nr0 = N_R0_Q8_0;
-                smem = 32*sizeof(float)*N_R0_Q8_0;
+                if (simd_width == 64 ) {
+                    nsg = 1;
+                    nr0 = 4;
+                    suffix = "_r4";
+                    w64 = true;
+                } else {
+                    nsg = N_SG_Q8_0;
+                    nr0 = N_R0_Q8_0;
+                    // a row shorter than the simdgroups' blocks leaves some with nothing to sum but zeros
+                    if (!props_dev->has_unified_memory) {
+                        nsg = std::max(1, std::min(nsg, (ne00/32 + 7)/8));
+                    }
+                }
+                // the reduction buffer scales with the rows, so it follows the effective nr0
+                smem = 32*sizeof(float)*nr0;
+
             } break;
         case GGML_TYPE_MXFP4:
             {
                 nsg = N_SG_MXFP4;
                 nr0 = N_R0_MXFP4;
+                smem = 32*sizeof(float);
+                // the 64-lane twin of this kernel lives in mul_mv_w64.metal
+                if (simd_width == 64) {
+                    w64 = true;
+                }
             } break;
         case GGML_TYPE_NVFP4:
             {
@@ -1517,29 +1611,76 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
             } break;
         case GGML_TYPE_Q2_K:
             {
-                nsg = N_SG_Q2_K;
-                nr0 = N_R0_Q2_K;
+                if (simd_width == 64) {
+                    nsg = 1;
+                    nr0 = 8;
+                    suffix = "_r8";
+                } else {
+                    nsg = N_SG_Q2_K;
+                    nr0 = N_R0_Q2_K;
+                }
+                // the 64-lane twin of this kernel lives in mul_mv_w64.metal
+                if (simd_width == 64) {
+                    w64 = true;
+                }
             } break;
         case GGML_TYPE_Q3_K:
             {
-                nsg = N_SG_Q3_K;
-                nr0 = N_R0_Q3_K;
+                if (simd_width == 64) {
+                    nsg = 1;
+                    nr0 = 8;
+                    suffix = "_r8_w64";
+                } else {
+                    nsg = N_SG_Q3_K;
+                    nr0 = N_R0_Q3_K;
+                }
             } break;
         case GGML_TYPE_Q4_K:
             {
-                nsg = simd_width == 64 ? 1 : N_SG_Q4_K;
-                nr0 = N_R0_Q4_K;
+                const bool q4k_r4_wide = false;
+                const bool q4k_small = ne00 <= 2048 || ne01 <= 2048 || q4k_r4_wide;
+                if (simd_width == 64 && !q4k_small) {
+                    nsg    = 1;
+                    // eight rows per threadgroup halves the activation re-reads; +8.5% of
+                    // the 12288x4096 matvec bandwidth and +25% at 49152 rows (bmv, warm)
+
+                    nr0    = 4;
+                    suffix = "_L16r4";
+
+                    w64    = true;                   
+                } else if (q4k_small) {
+                    nsg = 1;
+                    nr0 = 4;
+                    suffix = "_r4_w64";
+                } else {
+                    nsg = N_SG_Q4_K;
+                    nr0 = N_R0_Q4_K;
+                }
                 nw = simd_width;
             } break;
         case GGML_TYPE_Q5_K:
             {
-                nsg = N_SG_Q5_K;
-                nr0 = N_R0_Q5_K;
+                if (simd_width == 64) {
+                    nsg = 1;
+                    nr0 = 8;
+                    suffix = "_r8";
+                    w64    = true;
+                } else {
+                    nsg = N_SG_Q5_K;
+                    nr0 = N_R0_Q5_K;
+                }
             } break;
         case GGML_TYPE_Q6_K:
             {
-                nsg = N_SG_Q6_K;
-                nr0 = N_R0_Q6_K;
+                if (simd_width == 64) {
+                    nsg = 1;
+                    nr0    = 8;
+                    suffix = "_r8";
+                    w64 = true;
+                } else {
+                    nsg = N_SG_Q6_K;
+                    nr0 = N_R0_Q6_K;
+                }
             } break;
         case GGML_TYPE_IQ2_XXS:
             {
@@ -1552,6 +1693,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nr0 = N_R0_IQ2_XXS_SPLIT;
                     split = true;
                 }
+                if (simd_width == 64) {
+                    w64 = true;
+                }
             } break;
         case GGML_TYPE_IQ2_XS:
             {
@@ -1563,6 +1707,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                 if (nb32 < 32 && (32 % nb32) == 0) {
                     nr0 = N_R0_IQ2_XS_SPLIT;
                     split = true;
+                }
+                if (simd_width == 64) {
+                    w64 = true;
                 }
             } break;
         case GGML_TYPE_IQ3_XXS:
@@ -1577,6 +1724,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nr0 = N_R0_IQ3_XXS_SPLIT;
                     split = true;
                 }
+                if (simd_width == 64) {
+                    w64 = true;
+                }                
             } break;
         case GGML_TYPE_IQ3_S:
             {
@@ -1589,6 +1739,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nr0 = N_R0_IQ3_S_SPLIT;
                     split = true;
                 }
+                if (simd_width == 64) {
+                    w64 = true;
+                }                
             } break;
         case GGML_TYPE_IQ2_S:
             {
@@ -1599,6 +1752,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                 if (nb32 < 32 && (32 % nb32) == 0) {
                     nr0 = N_R0_IQ2_S_SPLIT;
                     split = true;
+                }
+                if (simd_width == 64) {
+                    w64 = true;
                 }
             } break;
         case GGML_TYPE_IQ1_S:
@@ -1611,6 +1767,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nr0 = N_R0_IQ1_S_SPLIT;
                     split = true;
                 }
+                if (simd_width == 64) {
+                    w64 = true;
+                }                
             } break;
         case GGML_TYPE_IQ1_M:
             {
@@ -1622,18 +1781,38 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
                     nr0 = N_R0_IQ1_M_SPLIT;
                     split = true;
                 }
+                if (simd_width == 64) {
+                    w64 = true;
+                }                
             } break;
         case GGML_TYPE_IQ4_NL:
             {
                 nsg = N_SG_IQ4_NL;
                 nr0 = N_R0_IQ4_NL;
                 smem = 32*sizeof(float);
+                if (simd_width == 64) {
+                    w64 = true;
+                }                
             } break;
         case GGML_TYPE_IQ4_XS:
             {
                 nsg = N_SG_IQ4_XS;
                 nr0 = N_R0_IQ4_XS;
                 smem = 32*sizeof(float);
+                if (simd_width == 64) {
+                    w64 = true;
+                }
+                // up to three columns share one pass over the weights; four columns spill
+                // the registers, so wider batches split into even groups of two or three
+                if (ne11 >= 2 && suffix[0] == '\0') {
+                    const int passes = (ne11 + 2)/3;
+                    nr1 = (ne11 + passes - 1)/passes;
+                    if (w64) {
+                        nr0 = N_R0_IQ4_XS; //N_R0_IQ4_XS_NC_W64;
+                    }
+                    snprintf(sweep_sfx, sizeof(sweep_sfx), "_c%d", nr1);
+                    suffix = sweep_sfx;
+                }                
             } break;
         case GGML_TYPE_TQ2_0:
             {
@@ -1656,34 +1835,101 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     const int16_t r2 = (int16_t) (ne12 / ne02);
     const int16_t r3 = (int16_t) (ne13 / ne03);
 
-    // Для wave64 карт (Polaris, GCN/Vega) добавляем суффикс _w64
-    // Определяем, нужно ли использовать _id версию с _w64 суффиксом
-    const bool use_w64_id = (props_dev->simd_width == 64) && 
-                            (tsrc0 == GGML_TYPE_Q4_K || 
-                            tsrc0 == GGML_TYPE_Q5_K || 
-                            tsrc0 == GGML_TYPE_Q6_K ||
-                            tsrc0 == GGML_TYPE_Q2_K ||
-                            tsrc0 == GGML_TYPE_Q3_K ||
-                            tsrc0 == GGML_TYPE_Q8_0 ||
-                            tsrc0 == GGML_TYPE_Q4_0 ||
-                            tsrc0 == GGML_TYPE_Q4_1 ||
-                            tsrc0 == GGML_TYPE_Q5_0 ||
-                            tsrc0 == GGML_TYPE_Q5_1);
+ //   int16_t nw = 32;
+    if (props_dev->wave64_decode) {
+        const bool helper_reduce = (tsrc0 == GGML_TYPE_F16 || tsrc0 == GGML_TYPE_F32 ||
+                                    tsrc0 == GGML_TYPE_BF16 || tsrc0 == GGML_TYPE_Q8_0);
+        const bool simd_reduce   = (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K ||
+                                    tsrc0 == GGML_TYPE_Q6_K ||
+                                    tsrc0 == GGML_TYPE_Q2_K || tsrc0 == GGML_TYPE_Q3_K ||
+                                    tsrc0 == GGML_TYPE_Q4_0 || tsrc0 == GGML_TYPE_Q4_1 ||
+                                    tsrc0 == GGML_TYPE_Q5_0 || tsrc0 == GGML_TYPE_Q5_1 ||
+                                    tsrc0 == GGML_TYPE_Q1_0 || tsrc0 == GGML_TYPE_Q2_0 ||
+  //                                  tsrc0 == GGML_TYPE_PQ2_0 || 
+                                    tsrc0 == GGML_TYPE_PTQ1_0 ||
+                                    tsrc0 == GGML_TYPE_IQ2_XXS || tsrc0 == GGML_TYPE_IQ2_XS ||
+                                    tsrc0 == GGML_TYPE_IQ3_XXS || tsrc0 == GGML_TYPE_IQ3_S ||
+                                    tsrc0 == GGML_TYPE_IQ2_S || tsrc0 == GGML_TYPE_IQ1_S ||
+                                    tsrc0 == GGML_TYPE_IQ1_M);
+        // mxfp4 keeps its kvalues table in shmem, one float per lane
+        const bool lut = (tsrc0 == GGML_TYPE_MXFP4 || tsrc0 == GGML_TYPE_IQ4_NL || tsrc0 == GGML_TYPE_IQ4_XS);
+        if (helper_reduce || simd_reduce || lut) {
+            nw = (int16_t) props_dev->simd_width;
+        }
+        if (helper_reduce) {
+            smem = (size_t) nw * sizeof(float) * nr0;
+        }
+        if (lut) {
+            smem = (size_t) nw * sizeof(float);
+        }
+    }
+   // q6_K's 210-byte block leaves the compiler assuming byte alignment, so it reads its quant
+    // arrays a byte at a time; an even stride lets the kernel read them two bytes at a time
+    const bool row4 = (op->src[0]->nb[1] % 2 == 0) && (op->src[0]->nb[2] % 2 == 0);
 
-    const char * id_prefix = use_w64_id ? "_id" : "";
-    const char * w64_suffix = use_w64_id ? "_w64" : "";
-    const char * effective_suffix = use_w64_id ? "" : suffix;  // для wave64 игнорируем suffix
+    // A stride that is a multiple of four lets the quant arrays be read a word at a time.
+    // The two widths are decided apart: 64 lanes have no last-level cache to hide the extra
+    // loads and every type gains, while 32 lanes only measured a gain on q8_0.
+    const bool row8_aligned = row4 && (op->src[0]->nb[1] % 4 == 0) && (op->src[0]->nb[2] % 4 == 0);
+    const bool row8_width   = nw == 64 || (nw == 32 && tsrc0 == GGML_TYPE_Q8_0);
+    const bool row8 = row8_aligned && row8_width;
 
+    // Cards that require natural alignment read the wrong bytes from the odd blocks of the
+    // 22-, 34-, 98-, 110- and 210-byte types, so the wide read splits in two there.
+    const bool align = props_dev->needs_aligned_loads;
+
+    // the low-bit rewrites keep the standalone geometry, so every 32-lane device takes them
+    {
+
+        if (suffix[0] == '\0' && nw == 32 &&
+            (tsrc0 == GGML_TYPE_IQ3_XXS || tsrc0 == GGML_TYPE_IQ3_S || tsrc0 == GGML_TYPE_IQ2_S ||
+             tsrc0 == GGML_TYPE_IQ2_XXS || tsrc0 == GGML_TYPE_IQ2_XS || tsrc0 == GGML_TYPE_IQ1_S ||
+             tsrc0 == GGML_TYPE_IQ1_M   || tsrc0 == GGML_TYPE_Q3_K  || tsrc0 == GGML_TYPE_Q2_K  ||
+             tsrc0 == GGML_TYPE_Q5_K)) {
+            suffix = "_v2";
+        }
+    }
+
+    // if (const int rows = ggml_metal_mv_nc2_rows(tsrc0, simd_width, ne11, ne01, ne00); rows > 0) {
+    //     nr0 = rows;
+    //     nr1 = ne11 == 3 ? 3 : (ne11 == 4 && tsrc0 == GGML_TYPE_Q8_0 && simd_width == 64 ? 4 : 2);
+    //     nsg = simd_width == 64 ? 1 : 2;
+    //     static thread_local char nc_sfx[16];
+    //     snprintf(nc_sfx, sizeof(nc_sfx), "_c%d_r%d", nr1, rows);
+    //     suffix = nc_sfx;
+    //     // q4_K and q5_K have a 64-lane twin; the others run their one kernel at either width
+    //     w64 = simd_width == 64 && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q5_K);
+    // }
+
+    char sfx[64];
+    if (w64) {
+        snprintf(sfx, sizeof(sfx), "%s_w64", suffix);
+        suffix = sfx;
+    }
     // Для F32/F16/BF16 используем полное имя типа
     //const char * type_name = ggml_metal_tname_pair(lib, tsrc0, tsrc1);
 
-    snprintf(base, 256, "kernel_mul_mv%s_%s_%s%s%s", 
-        id_prefix,
-        ggml_type_name(tsrc0),
-        ggml_type_name(tsrc1),
-        effective_suffix,
-        w64_suffix);
-    snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_split=%d_nw=%d", base, nsg, ne12, r2, r3, split, nw );
+    //char sfx2[32] = {0};
+    // if (mode != 0) {
+    //     static const char * const fused[6] = {
+    //         "", "_swiglu", "_norm", "_normadd", "_swiglu_norm", "_swiglu_normadd",
+    //     };
+    //     // the fused entry points exist for both row widths now, so the wide q4_K kernel keeps
+    //     // its fusions instead of quietly losing 32 dispatches per decode token
+    //     const std::string fsfx = suffix;
+    //     if (mode < 0 || mode > 5 ||
+    //         !w64 || tsrc0 != GGML_TYPE_Q4_K || tsrc1 != GGML_TYPE_F32 ||
+    //         (fsfx != "_L16r4_w64" && fsfx != "_L16r8_w64")) {
+    //         // nsg < 0 is "no fused kernel for this shape", which is not a failed compile
+    //         ggml_metal_pipeline_with_params none = {};
+    //         none.nsg = -1;
+    //         return none;
+    //     }
+    //     snprintf(sfx2, sizeof(sfx2), "%s", fused[mode]);
+    // }
+
+    snprintf(base, 256, "kernel_mul_mv_%s_%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1), suffix); //, sfx2);
+    snprintf(name, 256, "%s_nsg=%d_ne12=%d_r2=%d_r3=%d_nw=%d_a4=%d_a8=%d_al=%d", base, nsg, ne12, r2, r3, nw, row4, row8, align);
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
     //SI
@@ -1696,25 +1942,15 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
-        if (use_w64_id) {
-            // Layout для mul_mv_w64.metal
-            ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
-            // +1 в w64 нет
-            ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
-            ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
-            ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
-            ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 5); // nw здесь short
-            ggml_metal_cv_set_bool (cv, false,          FC_MUL_MV + 6); // row4 (bool)
-            ggml_metal_cv_set_bool (cv, false,          FC_MUL_MV + 7); // row8 (bool)
-        } else {
-            // Layout для mul_mv.metal
-            ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
-            ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
-            ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
-            ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
-            ggml_metal_cv_set_bool (cv, split,          FC_MUL_MV + 5); // split здесь bool
-            ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 6); // nw здесь short
-        }
+        ggml_metal_cv_set_int16(cv, nsg,            FC_MUL_MV + 0);
+        ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
+        ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
+        ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
+        ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 5);
+        ggml_metal_cv_set_bool (cv, row4,           FC_MUL_MV + 6);
+        ggml_metal_cv_set_bool (cv, row8,           FC_MUL_MV + 7);
+        ggml_metal_cv_set_bool (cv, align,          FC_MUL_MV + 8);
+
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
         ggml_metal_cv_free(cv);
@@ -1725,7 +1961,20 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
     res.nr1  = nr1;
     res.nsg  = nsg;
     res.smem = smem;
+    res.ntg = smem >= 2048 && tsrc0 != GGML_TYPE_IQ2_XXS ? 640 : 0;
 
+    cache_e.t0   = cache_t0;
+    cache_e.t1   = cache_t1;
+    cache_e.ne00 = ne00;
+    cache_e.ne01 = ne01;
+    cache_e.ne02 = ne02;
+    cache_e.ne03 = ne03;
+    cache_e.ne11 = ne11;
+    cache_e.ne12 = ne12;
+    cache_e.ne13 = ne13;
+    cache_e.al   = cache_al;
+    cache_e.mode = mode;
+    cache_e.res  = res;
     return res;
 }
 

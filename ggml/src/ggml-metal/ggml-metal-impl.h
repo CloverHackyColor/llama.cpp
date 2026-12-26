@@ -453,6 +453,7 @@ typedef struct {
 
 typedef struct {
     int32_t  ne01;
+    int32_t  ne02;
     int32_t  ne30;
     int32_t  ne31;
     int32_t  ne32;
@@ -471,7 +472,6 @@ typedef struct {
     uint64_t nb02;
     uint64_t nb03;
     int32_t  ne11;
-    int32_t  ne12;
     int32_t  ne_12_2; // assume K and V are same shape
     int32_t  ne_12_3;
     int32_t  ns10;
@@ -654,6 +654,7 @@ typedef struct {
     uint64_t nb12;
     uint64_t nb13;
     int32_t  ne20;
+    int32_t  ne21;
     int32_t  ne0;
     int32_t  ne1;
     int16_t  r2;

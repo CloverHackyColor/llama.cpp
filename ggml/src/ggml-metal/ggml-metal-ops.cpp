@@ -2807,7 +2807,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
     const int16_t r2 = ne12/ne02;
     const int16_t r3 = ne13/ne03;
 
-    auto pipeline = ggml_metal_library_get_pipeline_mul_mv(lib, op);
+    auto pipeline = ggml_metal_library_get_pipeline_mul_mv(lib, op, 0);
 
     const int nr0 = pipeline.nr0;
     const int nr1 = pipeline.nr1;
@@ -3363,6 +3363,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
                 /*.nb12  =*/ nb12,
                 /*.nb13  =*/ nb13,
                 /*.ne20  =*/ ne20, // n_expert_used
+                /*.ne21  =*/ ne21, 
                 /*.ne0   =*/ ne0,
                 /*.ne1   =*/ ne1,
                 /*.r2    =*/ r2,
@@ -4251,6 +4252,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
 
             ggml_metal_kargs_flash_attn_ext_blk args0 = {
                 /*.ne01 =*/ ne01,
+                /*.ne02 =*/ ne02,
                 /*.ne30 =*/ ne30,
                 /*.ne31 =*/ ne31,
                 /*.ne32 =*/ ne32,
@@ -4279,6 +4281,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
         const int32_t ns20 = nb21_attn/nb20_attn;
 
         ggml_metal_kargs_flash_attn_ext args = {
+            /*.ne00          =*/ ne00,
             /*.ne01          =*/ ne01,
             /*.ne02          =*/ ne02,
             /*.ne03          =*/ ne03,
@@ -4293,15 +4296,18 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
             /*.nb12          =*/ nb12_attn,
             /*.nb13          =*/ nb13_attn,
             /*.ns20          =*/ ns20,
+            /*.ns21          =*/ ns20,
             /*.nb21          =*/ nb21_attn,
             /*.nb22          =*/ nb22_attn,
             /*.nb23          =*/ nb23_attn,
+            /*.ne30          =*/ ne30,
             /*.ne31          =*/ ne31,
             /*.ne32          =*/ ne32,
             /*.ne33          =*/ ne33,
             /*.nb31          =*/ nb31,
             /*.nb32          =*/ nb32,
             /*.nb33          =*/ nb33,
+            /*.ne0           =*/ ne0,
             /*.ne1           =*/ ne1,
             /*.ne2           =*/ ne2,
             /*.ne3           =*/ ne3,
@@ -4352,6 +4358,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
 
             ggml_metal_kargs_flash_attn_ext_pad args0 = {
                 /*.ne11    =*/(int32_t) ne11_attn,
+                /*.ne12    =*/ne12,
                 /*.ne_12_2 =*/ne12,
                 /*.ne_12_3 =*/(int32_t) ne_12_3_attn,
                 /*.nb11    =*/nb11_attn,
@@ -4360,6 +4367,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
                 /*.nb21    =*/nb21_attn,
                 /*.nb22    =*/nb22_attn,
                 /*.nb23    =*/nb23_attn,
+                /*.ne30    =*/ne30,
                 /*.ne31    =*/ne31,
                 /*.ne32    =*/ne32,
                 /*.ne33    =*/ne33,
@@ -4391,6 +4399,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
 
             ggml_metal_kargs_flash_attn_ext_blk args0 = {
                 /*.ne01 =*/ ne01,
+                /*.ne02 =*/ ne02,
                 /*.ne30 =*/ ne30,
                 /*.ne31 =*/ ne31,
                 /*.ne32 =*/ ne32,
@@ -4445,6 +4454,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
         const int32_t ns20 = nb21_attn/nb20_attn;
 
         ggml_metal_kargs_flash_attn_ext args = {
+            /*.ne00          =*/ ne00,
             /*.ne01          =*/ ne01,
             /*.ne02          =*/ ne02,
             /*.ne03          =*/ ne03,
@@ -4459,15 +4469,18 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
             /*.nb12          =*/ nb12_attn,
             /*.nb13          =*/ nb13_attn,
             /*.ns20          =*/ ns20,
+            /*.ns21          =*/ ns20,
             /*.nb21          =*/ nb21_attn,
             /*.nb22          =*/ nb22_attn,
             /*.nb23          =*/ nb23_attn,
+            /*.ne30          =*/ ne30,
             /*.ne31          =*/ ne31,
             /*.ne32          =*/ ne32,
             /*.ne33          =*/ ne33,
             /*.nb31          =*/ nb31,
             /*.nb32          =*/ nb32,
             /*.nb33          =*/ nb33,
+            /*.ne0           =*/ ne0,
             /*.ne1           =*/ ne1,
             /*.ne2           =*/ ne2,
             /*.ne3           =*/ ne3,
@@ -4558,6 +4571,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
 
             ggml_metal_kargs_flash_attn_ext_pad args0 = {
                 /*.ne11    =*/(int32_t) ne11_attn,
+                /*.ne12    =*/ne12,
                 /*.ne_12_2 =*/ne12,
                 /*.ne_12_3 =*/(int32_t) ne_12_3_attn,
                 /*.nb11    =*/nb11_attn,
@@ -4566,6 +4580,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
                 /*.nb21    =*/nb21_attn,
                 /*.nb22    =*/nb22_attn,
                 /*.nb23    =*/nb23_attn,
+                /*.ne30    =*/ne30,
                 /*.ne31    =*/ne31,
                 /*.ne32    =*/ne32,
                 /*.ne33    =*/ne33,
@@ -4663,6 +4678,7 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
         const int32_t ns20 = nb21_attn/nb20_attn;
 
         ggml_metal_kargs_flash_attn_ext_vec args = {
+            /*.ne00          =*/ ne00,
             /*.ne01          =*/ ne01,
             /*.ne02          =*/ ne02,
             /*.ne03          =*/ ne03,
@@ -4677,15 +4693,18 @@ int ggml_metal_op_flash_attn_ext(ggml_metal_op_t ctx, int idx) {
             /*.nb12          =*/ nb12_attn,
             /*.nb13          =*/ nb13_attn,
             /*.ns20          =*/ ns20,
+            /*.ns21          =*/ ns20,
             /*.nb21          =*/ nb21_attn,
             /*.nb22          =*/ nb22_attn,
             /*.nb23          =*/ nb23_attn,
+            /*.ne30          =*/ ne30,
             /*.ne31          =*/ ne31,
             /*.ne32          =*/ ne32,
             /*.ne33          =*/ ne33,
             /*.nb31          =*/ nb31,
             /*.nb32          =*/ nb32,
             /*.nb33          =*/ nb33,
+            /*.ne0           =*/ ne0,
             /*.ne1           =*/ ne1,
             /*.ne2           =*/ ne2,
             /*.ne3           =*/ ne3,
