@@ -1056,10 +1056,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     char base[256];
     char name[256];
 
-    if (!once2) {
-        fprintf(stderr, "\n*** ENTER get_pipeline_mul_mm ***\n");
-        fflush(stderr);
-    }
+    // if (!once2) {
+    //     fprintf(stderr, "\n*** ENTER get_pipeline_mul_mm ***\n");
+    //     fflush(stderr);
+    // }
 
     const ggml_type tsrc0 = op->src[0]->type;
     const ggml_type tsrc1 = op->src[1]->type;
@@ -1175,23 +1175,23 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     bool wide = use_mm_manual && !has_tensor && !narrow && tsrc1 == GGML_TYPE_F32 && 
     wide_width_ok && op->ne[1] >= wide_floor && (op->ne[0] >= ne0_floor);
 
-if (once2 < 4) {
-    fprintf(stderr,
-        "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
-        "wide=%d wide_floor=%d ne0_floor=%d "
-        "src0=%s src1=%s op=%s "
-        "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-        simd_width, use_mm_manual, has_tensor, narrow,
-        wide, wide_floor, ne0_floor,
-        ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-        ggml_type_name(op->type),
-        (long long) op->src[0]->ne[0],
-        op->src[0]->nb[1],
-        (long long) op->ne[0],
-        (long long) op->ne[1], bc_inp);
-    fflush(stderr);
-    //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0 wide=1 wide_floor=8 ne0_floor=4096 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=181 bc_inp=0
-}
+// if (once2 < 4) {
+//     fprintf(stderr,
+//         "[MW-CHECK-WIDE] simd=%d manual=%d tensor=%d narrow=%d "
+//         "wide=%d wide_floor=%d ne0_floor=%d "
+//         "src0=%s src1=%s op=%s "
+//         "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+//         simd_width, use_mm_manual, has_tensor, narrow,
+//         wide, wide_floor, ne0_floor,
+//         ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+//         ggml_type_name(op->type),
+//         (long long) op->src[0]->ne[0],
+//         op->src[0]->nb[1],
+//         (long long) op->ne[0],
+//         (long long) op->ne[1], bc_inp);
+//     fflush(stderr);
+//     //[MW-CHECK-WIDE] simd=64 manual=1 tensor=0 narrow=0 wide=1 wide_floor=8 ne0_floor=4096 src0=q6_K src1=f32 op=f32 K=4096 nb1=3360 ne0=8192 ne1=181 bc_inp=0
+// }
 
     if (wide) {
         // it needs 64 accumulators, so only where the dequant leaves the registers
@@ -1302,23 +1302,23 @@ if (once2 < 4) {
     const char * infix = direct ? "_tensor_direct" : (use_tensor ? "_tensor" : "");
     const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
 
-    if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
-                    tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32) {
-        fprintf(stderr,
-            "[MW-CHECK] simd=%d manual=%d tensor=%d "
-            "wide=%d mw_rows=%d w64=%d mw=%d "
-            "src0=%s src1=%s op=%s "
-            "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
-            simd_width, use_mm_manual, has_tensor,
-            wide, mw_rows, w64, mw,
-            ggml_type_name(tsrc0), ggml_type_name(tsrc1),
-            ggml_type_name(op->type),
-            (long long) op->src[0]->ne[0],
-            op->src[0]->nb[1],
-            (long long) op->ne[0],
-            (long long) op->ne[1], bc_inp);
-        fflush(stderr);
-    }
+    // if (!mw && (tsrc0 == GGML_TYPE_Q4_K || tsrc0 == GGML_TYPE_Q6_K) &&
+    //                 tsrc1 == GGML_TYPE_F32 && op->type == GGML_TYPE_F32) {
+    //     fprintf(stderr,
+    //         "[MW-CHECK] simd=%d manual=%d tensor=%d "
+    //         "wide=%d mw_rows=%d w64=%d mw=%d "
+    //         "src0=%s src1=%s op=%s "
+    //         "K=%lld nb1=%zu ne0=%lld ne1=%lld bc_inp=%d\n",
+    //         simd_width, use_mm_manual, has_tensor,
+    //         wide, mw_rows, w64, mw,
+    //         ggml_type_name(tsrc0), ggml_type_name(tsrc1),
+    //         ggml_type_name(op->type),
+    //         (long long) op->src[0]->ne[0],
+    //         op->src[0]->nb[1],
+    //         (long long) op->ne[0],
+    //         (long long) op->ne[1], bc_inp);
+    //     fflush(stderr);
+    // }
 
     if (use_tensor) {
         snprintf(base, 256, "kernel_mul_mm%s_%s_%s%s", infix, ggml_type_name(tsrc0), ggml_type_name(tsrc1), suffix);
@@ -1346,13 +1346,13 @@ if (once2 < 4) {
         ggml_metal_cv_free(cv);
     }
 
-    if (!once2) {
-        fprintf(stderr,
-            "[MW-PIPELINE] base=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
-            base, (void *) res.pipeline,
-            res.nr0, res.nr1, res.nsg, res.smem);
-        fflush(stderr);
-    }
+    // if (!once2) {
+    //     fprintf(stderr,
+    //         "[MW-PIPELINE] base=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+    //         base, (void *) res.pipeline,
+    //         res.nr0, res.nr1, res.nsg, res.smem);
+    //     fflush(stderr);
+    // }
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
@@ -1403,13 +1403,13 @@ if (once2 < 4) {
             res.smem += 256*sizeof(uint16_t);
         }
     }
-    if (!once2++) {
-        fprintf(stderr,
-            "[MW-PIPELINE-NOT-MW] name=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
-            name, (void *) res.pipeline,
-            res.nr0, res.nr1, res.nsg, res.smem);
-        fflush(stderr);
-    }
+    // if (!once2++) {
+    //     fprintf(stderr,
+    //         "[MW-PIPELINE-NOT-MW] name=%s pipeline=%p nr0=%d nr1=%d nsg=%d smem=%zu\n",
+    //         name, (void *) res.pipeline,
+    //         res.nr0, res.nr1, res.nsg, res.smem);
+    //     fflush(stderr);
+    // }
 
     res.nsg = (!has_tensor && use_mm_manual) ? ((wide || narrow) ? 4 : 8) : N_MM_SIMD_GROUP_X * N_MM_SIMD_GROUP_Y;
 
