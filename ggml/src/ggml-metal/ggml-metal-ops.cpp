@@ -3049,7 +3049,7 @@ if (!once) {
            op->src[0]->type == GGML_TYPE_Q6_K ||
            op->src[0]->type == GGML_TYPE_Q2_K ||
            op->src[0]->type == GGML_TYPE_Q3_K ||
-           false) && (ne11 >= 4 && ne11 <= 8)
+           false) && (ne11 >= 1 && ne11 <= 8)
          )
         )
        ) {
@@ -3092,6 +3092,7 @@ if (!once) {
 
         // note: not sure how optimal are those across all different hardware. there might be something cleverer
         switch (ne11) {
+            case 1:
             case 2:
                 r1ptg = 2; break;
             case 3:
@@ -3140,7 +3141,8 @@ if (!once) {
 
         ggml_metal_encoder_dispatch_threadgroups(enc, ((ne01 + r0ptg - 1)/r0ptg), ((ne11 + r1ptg - 1)/r1ptg), ne12*ne13, props_dev->simd_width, nsg, 1);
     } else if (
-            ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm) ||
+            ggml_metal_op_mul_mat_use_mm(op, props_dev->has_simdgroup_mm)
+            /* ||
             (
                 props_dev->use_mm_manual &&
                 !ggml_is_transposed(op->src[0]) &&
@@ -3150,9 +3152,8 @@ if (!once) {
                 (op->src[0]->type == GGML_TYPE_Q4_K ||
                 op->src[0]->type == GGML_TYPE_Q6_K) &&
                 op->src[1]->type == GGML_TYPE_F32
-            )
+            ) */
         )  {
-
 
         auto pipeline = ggml_metal_library_get_pipeline_mul_mm(lib, op);
 
