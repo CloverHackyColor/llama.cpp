@@ -11,16 +11,18 @@
 #include "common.h"
 #include "dequantize.h"
 
-constant bool  FC_mul_mm_bc_inp        [[function_constant(FC_MUL_MM + 0)]];
-constant bool  FC_mul_mm_bc_out        [[function_constant(FC_MUL_MM + 1)]];
-constant short FC_mul_mm_ne12          [[function_constant(FC_MUL_MM + 2)]];
-constant short FC_mul_mm_ne13          [[function_constant(FC_MUL_MM + 3)]];
-constant short FC_mul_mm_r2            [[function_constant(FC_MUL_MM + 4)]];
-constant short FC_mul_mm_r3            [[function_constant(FC_MUL_MM + 5)]];
-constant bool  FC_mul_mm_manual        [[function_constant(FC_MUL_MM + 6)]];
-constant bool  FC_mul_mm_narrow        [[function_constant(FC_MUL_MM + 7)]];
-constant bool  FC_mul_mm_double_buffer [[function_constant(FC_MUL_MM + 8)]];
-constant bool  FC_mul_mm_acc_f32       [[function_constant(FC_MUL_MM + 9)]];
+constant bool    FC_mul_mm_bc_inp        [[function_constant(FC_MUL_MM + 0)]];
+constant bool    FC_mul_mm_bc_out        [[function_constant(FC_MUL_MM + 1)]];
+constant short   FC_mul_mm_ne12          [[function_constant(FC_MUL_MM + 2)]];
+constant short   FC_mul_mm_ne13          [[function_constant(FC_MUL_MM + 3)]];
+constant short   FC_mul_mm_r2            [[function_constant(FC_MUL_MM + 4)]];
+constant short   FC_mul_mm_r3            [[function_constant(FC_MUL_MM + 5)]];
+constant bool    FC_mul_mm_manual        [[function_constant(FC_MUL_MM + 6)]];
+constant int32_t FC_mul_mm_id_map0_ne02  [[function_constant(FC_MUL_MM + 7)]];
+constant bool    FC_mul_mm_narrow        [[function_constant(FC_MUL_MM + 8)]];
+constant bool    FC_mul_mm_double_buffer [[function_constant(FC_MUL_MM + 9)]];
+constant bool    FC_mul_mm_acc_f32       [[function_constant(FC_MUL_MM + 10)]];
+constant bool    FC_mul_mm_uniform_scale [[function_constant(FC_MUL_MM + 11)]];
 
 // An activation panel bigger than this is assumed not to stay resident in L2. The wave64
 // path runs on GCN/Vega, whose L2 is 2 MiB class (RX 580: 2 MiB); leave headroom for the

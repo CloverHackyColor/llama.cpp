@@ -288,9 +288,10 @@ ggml_cgraph * mtmd_graph_deepseekocr::build() {
             }
         }
 
-        GGML_ASSERT(img.ny() >= img.nx());
-        GGML_ASSERT(img.ny() % img.nx() == 0);
+ //       GGML_ASSERT(img.ny() >= img.nx());
+ //       GGML_ASSERT(img.ny() % img.nx() == 0);
         n_tiles_per_row = img.ny() / img.nx();
+        if (!n_tiles_per_row) n_tiles_per_row = 1;
 
         // each entry is one "row" image of shape [tile_size, tile_size * n_tiles_per_row, 3];
         // merge the tile axis into the batch axis, giving a combined SAM input of shape

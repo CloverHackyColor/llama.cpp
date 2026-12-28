@@ -1506,6 +1506,7 @@ typedef struct {
     int32_t  k0;
     int32_t  s0;
     int32_t  p0;
+    int32_t  p1;
     int64_t  IW;
     int64_t  OW;
     int64_t  np;

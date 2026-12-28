@@ -1184,7 +1184,7 @@ void llama_context::sched_reserve() {
 
     synchronize();
 
-    const int64_t t_start_us = ggml_time_us();
+ //   const int64_t t_start_us = ggml_time_us();
 
     const uint32_t n_seqs = cparams.n_seq_max;
     const uint32_t n_tokens = std::min(cparams.n_ctx, cparams.n_ubatch);
@@ -1221,7 +1221,7 @@ void llama_context::sched_reserve() {
     }
 
     // avoid reserving graphs with zero outputs - assume one output per sequence
-    const int n_outputs = n_seqs;
+    //const int n_outputs = n_seqs;
 
  //   LLAMA_LOG_DEBUG("%s: worst-case: n_tokens = %d, n_seqs = %d, n_outputs = %d\n", __func__, n_tokens, n_seqs, n_outputs);
 
@@ -1371,9 +1371,9 @@ void llama_context::sched_reserve() {
         const bool diff = n_nodes_pp != n_nodes_tg || n_splits_pp != n_splits_tg ||
                           n_inputs_pp != n_inputs_tg || n_input_tensors_pp != n_input_tensors_tg;
 
-        const auto val = [diff](int v_pp, int v_tg) -> std::string {
-            return diff ? format("%d / %d", v_pp, v_tg) : format("%d", v_pp);
-        };
+        // const auto val = [diff](int v_pp, int v_tg) -> std::string {
+        //     return diff ? format("%d / %d", v_pp, v_tg) : format("%d", v_pp);
+        // };
 //SI
         // LLAMA_LOG_INFO("%s: graph%s: nodes = %s, splits = %s, input objects = %s, input tensors = %s\n",
         //         __func__,
@@ -1384,7 +1384,7 @@ void llama_context::sched_reserve() {
         //         val(n_input_tensors_pp, n_input_tensors_tg).c_str());
     }
 
-    const int64_t t_end_us = ggml_time_us();
+    //const int64_t t_end_us = ggml_time_us();
 
     // LLAMA_LOG_INFO("%s: reserve took %.2f ms, sched copies = %d\n",
     //         __func__, (t_end_us - t_start_us)/1000.0, ggml_backend_sched_get_n_copies(sched.get()));

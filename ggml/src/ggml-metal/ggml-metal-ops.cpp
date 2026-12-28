@@ -2552,6 +2552,7 @@ int ggml_metal_op_pool_1d(ggml_metal_op_t ctx, int idx) {
         /* .k0 = */  k0,
         /* .s0 = */  s0,
         /* .p0 = */  p0,
+        /* .p1 = */  p0,
         /* .IW = */  IW,
         /* .OW = */  OW,
         /* .np = */  np

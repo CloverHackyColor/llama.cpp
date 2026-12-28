@@ -1356,7 +1356,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     if (!res.pipeline) {
         ggml_metal_cv_t cv = ggml_metal_cv_init();
 
-        ggml_metal_cv_set_bool(cv, narrow, FC_MUL_MM + 7);
+
         ggml_metal_cv_set_bool(cv, bc_inp, FC_MUL_MM + 0);
         ggml_metal_cv_set_bool(cv, bc_out, FC_MUL_MM + 1);
         ggml_metal_cv_set_int16(cv, ne12,  FC_MUL_MM + 2);
@@ -1364,9 +1364,11 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
         ggml_metal_cv_set_int16(cv, r2,    FC_MUL_MM + 4);
         ggml_metal_cv_set_int16(cv, r3,    FC_MUL_MM + 5);
         ggml_metal_cv_set_bool(cv, use_mm_manual, FC_MUL_MM + 6);
-        ggml_metal_cv_set_bool(cv, use_mm_double_buffer, FC_MUL_MM + 8);
-        ggml_metal_cv_set_bool(cv, acc_f32, FC_MUL_MM + 9);
-        ggml_metal_cv_set_bool(cv, uniform_scale, FC_MUL_MM + 10);
+        ggml_metal_cv_set_int32(cv, static_cast<int32_t>(op->src[0]->ne[2]),  FC_MUL_MM + 7);
+        ggml_metal_cv_set_bool(cv, narrow, FC_MUL_MM + 8);
+        ggml_metal_cv_set_bool(cv, use_mm_double_buffer, FC_MUL_MM + 9);
+        ggml_metal_cv_set_bool(cv, acc_f32, FC_MUL_MM + 10);
+        ggml_metal_cv_set_bool(cv, uniform_scale, FC_MUL_MM + 11);
 
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
@@ -1946,10 +1948,10 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(gg
         ggml_metal_cv_set_int16(cv, (int16_t) ne12, FC_MUL_MV + 2);
         ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
         ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
-        ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 5);
-        ggml_metal_cv_set_bool (cv, row4,           FC_MUL_MV + 6);
-        ggml_metal_cv_set_bool (cv, row8,           FC_MUL_MV + 7);
-        ggml_metal_cv_set_bool (cv, align,          FC_MUL_MV + 8);
+        ggml_metal_cv_set_int16(cv, nw,             FC_MUL_MV + 6);
+        ggml_metal_cv_set_bool (cv, row4,           FC_MUL_MV + 7);
+        ggml_metal_cv_set_bool (cv, row8,           FC_MUL_MV + 8);
+        ggml_metal_cv_set_bool (cv, align,          FC_MUL_MV + 9);
 
         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
