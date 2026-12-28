@@ -3794,8 +3794,8 @@ void common_speculative_draft(common_speculative * spec)
 
     auto & dparams = spec->dparams;
 
-    DBG_LOG("\n[SPECDBG] ENTER common_speculative_draft: impls=%zu dparams=%zu\n", spec->impls.size(),
-            dparams.size());
+//    DBG_LOG("\n[SPECDBG] ENTER common_speculative_draft: impls=%zu dparams=%zu\n", spec->impls.size(),
+//            dparams.size());
   
 
     {
@@ -3818,17 +3818,17 @@ void common_speculative_draft(common_speculative * spec)
         {
             common_time_meas tm(impl->t_draft_us, !impl->gen_perf);
 
-            DBG_LOG("[SPECDBG] BEFORE impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
+            //DBG_LOG("[SPECDBG] BEFORE impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
           
             impl->draft(dparams);
-            DBG_LOG("[SPECDBG] RETURN impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
+           // DBG_LOG("[SPECDBG] RETURN impl=%s\n", common_speculative_type_to_str(impl->type).c_str());
             
 
-            for (int s = 0; s < (int) dparams.size(); ++s) {
-                DBG_LOG("[SPECDBG] AFTER impl=%s seq=%d drafting=%d result=%zu\n",
-                        common_speculative_type_to_str(impl->type).c_str(), s, dparams[s].drafting,
-                        dparams[s].result->size());
-            }
+            //for (int s = 0; s < (int) dparams.size(); ++s) {
+            //    DBG_LOG("[SPECDBG] AFTER impl=%s seq=%d drafting=%d result=%zu\n",
+            //            common_speculative_type_to_str(impl->type).c_str(), s, dparams[s].drafting,
+            //            dparams[s].result->size());
+            //}
 
             impl->n_call_draft++;
         }
@@ -3897,8 +3897,8 @@ void common_speculative_accept(common_speculative * spec, llama_seq_id seq_id, u
 {
     common_speculative_impl * impl = spec->impl_last[seq_id];
 
-    DBG_LOG("[SPECDBG] ACCEPT seq=%d n_accepted=%u impl=%s\n", seq_id, n_accepted,
-            impl ? common_speculative_type_to_str(impl->type).c_str() : "NULL");
+//    DBG_LOG("[SPECDBG] ACCEPT seq=%d n_accepted=%u impl=%s\n", seq_id, n_accepted,
+//            impl ? common_speculative_type_to_str(impl->type).c_str() : "NULL");
 
     if (impl == nullptr) {
         GGML_ASSERT(n_accepted == 0);
