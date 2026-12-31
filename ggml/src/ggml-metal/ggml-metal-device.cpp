@@ -1578,7 +1578,8 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(gg
                     nr0 = 4;
                     suffix = "_r4";
                     w64 = true;
-                } else {
+                } else 
+                {
                     nsg = N_SG_Q8_0;
                     nr0 = N_R0_Q8_0;
                     // a row shorter than the simdgroups' blocks leaves some with nothing to sum but zeros
@@ -1878,7 +1879,16 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(gg
 
     // Cards that require natural alignment read the wrong bytes from the odd blocks of the
     // 22-, 34-, 98-, 110- and 210-byte types, so the wide read splits in two there.
-    const bool align = props_dev->needs_aligned_loads;
+    //const bool align = props_dev->needs_aligned_loads;
+
+    const bool needs_safe_loads =
+        tsrc0 == GGML_TYPE_Q8_0   ||
+        tsrc0 == GGML_TYPE_Q6_K   ||
+        tsrc0 == GGML_TYPE_IQ3_XXS;
+
+    const bool align =
+        props_dev->needs_aligned_loads ||
+        (simd_width == 64 && needs_safe_loads);
 
     // the low-bit rewrites keep the standalone geometry, so every 32-lane device takes them
     {
