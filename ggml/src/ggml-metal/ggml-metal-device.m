@@ -1211,6 +1211,7 @@ static const struct {
     DEV("M5 Pro",   GGML_METAL_DEVICE_M5_PRO),
     DEV("M5 Max",   GGML_METAL_DEVICE_M5_MAX),
     DEV("M5 Ultra", GGML_METAL_DEVICE_M5_ULTRA),
+    DEV("M6",       GGML_METAL_DEVICE_M6),
     DEV("A18 Pro",  GGML_METAL_DEVICE_A18_PRO),
 #undef DEV
 };
@@ -1612,6 +1613,7 @@ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
 
                 // print MTL GPU family:
                 GGML_LOG_INFO("%s: GPU name:   %s (%s)\n", __func__, dev->props.name, dev->props.desc);
+                GGML_LOG_INFO("%s: SIMD width: %d\n", __func__, dev->props.simd_width);
 
                 // determine max supported GPU family
                 // https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf

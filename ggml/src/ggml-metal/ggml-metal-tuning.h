@@ -3,6 +3,8 @@
 #include "ggml.h"
 
 #include <cstdint>
+#include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace ggml_metal_tuning {
@@ -14,8 +16,14 @@ namespace ggml_metal_tuning {
 constexpr int FA_VEC_NE11_BUCKETS[] = { 1024, 4096, 16384 };
 constexpr int FA_VEC_NE01_BUCKETS[] = { 2, 3, 4, 5 };
 
-int fa_vec_ne11_bucket(int64_t ne11);
-int fa_vec_ne01_bucket(int64_t ne01);
+inline int fa_vec_ne11_bucket(int64_t ne11) {
+    for (int i = 0; i < (int) std::size(FA_VEC_NE11_BUCKETS); ++i) {
+        if (ne11 < FA_VEC_NE11_BUCKETS[i]) {
+            return i;
+        }
+    }
+    return (int) std::size(FA_VEC_NE11_BUCKETS);
+}
 
 // NE baked into each (dk,dv) baseline instantiation in kernels/fa_vec_*.metal.
 // Hand-maintained mirror; keep in sync with those instantiations. The value depends on the simdgroup width: NL = nw/NE must divide dk/4 and dv/4, so a 64-lane device needs a different NE per pair than a 32-lane one.
@@ -25,6 +33,14 @@ int fa_vec_baseline_ne(int dk, int dv, int nw = 32);
 // (dk,dv) pairs are validated by the caller against the instantiated set.
 // highest NE instantiated per simd width: the tuned variants are 32-lane only, other widths instantiate the baseline config for every pair
 inline int fa_vec_max_ne(int nw) { return nw == 32 ? 4 : 16; }
+inline int fa_vec_ne01_bucket(int64_t ne01) {
+    for (int i = 0; i < (int) std::size(FA_VEC_NE01_BUCKETS); ++i) {
+        if (ne01 < FA_VEC_NE01_BUCKETS[i]) {
+            return i;
+        }
+    }
+    return (int) std::size(FA_VEC_NE01_BUCKETS);
+}
 
 // Tuned table has two row kinds. Exact rows key a (ne11_b, ne01_b) bucket. Default rows
 // collapse ne11 over one ne01 domain: ne11_b == FA_VEC_NE11_DEFAULT and ne01_b holds the
@@ -55,8 +71,37 @@ struct fa_vec_entry_t {
     fa_vec_cfg_t cfg;
 };
 
-// legal NE values for a (dk,dv): NL = nw/NE, require (dk/4)%NL==0 && (dv/4)%NL==0.
-// single source shared by the offline tuner and test-backend-ops.
+// NE baked into each (dk,dv) baseline instantiation in kernels/fa_vec_*.metal.
+// Hand-maintained mirror; keep in sync with those instantiations.
+// The Metal test slice covers every legal config for dk=128 and dk=576.
+inline int fa_vec_baseline_ne(int dk, int dv, int nw = 32) {
+    struct baseline_t {
+        int16_t dk;
+        int16_t dv;
+        int8_t  ne;
+    };
+
+    constexpr baseline_t k_baseline[] = {
+        {  32,  32, 4 }, {  64,  64, 2 }, {  96,  96, 4 }, {  96,  64, 4 },
+        { 128, 128, 1 }, { 128,  96, 4 }, { 192, 192, 2 }, { 192, 128, 2 },
+        { 256, 256, 1 }, { 320, 256, 2 }, { 512, 512, 1 }, { 576, 512, 2 },
+    };
+
+    for (const baseline_t & e : k_baseline) {
+        if (e.dk == dk && e.dv == dv) {
+            return e.ne;
+        }
+    }
+
+    return 4;  // template default
+}
+
+inline fa_vec_cfg_t fa_vec_baseline_cfg(int dk, int dv, int nw = 32) {
+    return { 1, (int8_t) fa_vec_baseline_ne(dk, dv, nw) };
+}
+
+// legal NE values for a (dk,dv): NL = 32/NE, require (dk/4)%NL==0 && (dv/4)%NL==0.
+// test-backend-ops has its own copy; keep the two in sync.
 inline std::vector<int> fa_vec_legal_ne(int dk, int dv, int nw = 32) {
     std::vector<int> r;
     for (int ne : { 1, 2, 4, 8, 16 }) {
@@ -69,6 +114,69 @@ inline std::vector<int> fa_vec_legal_ne(int dk, int dv, int nw = 32) {
         }
     }
     return r;
+}
+
+inline const fa_vec_cfg_t * fa_vec_find(const fa_vec_entry_t * tbl, size_t n, const fa_vec_key_t & k) {
+    for (size_t i = 0; i < n; ++i) {
+        if (memcmp(&tbl[i].key, &k, sizeof(k)) == 0) {
+            return &tbl[i].cfg;
+        }
+    }
+    return nullptr;
+}
+
+inline fa_vec_cfg_t fa_vec_pick_in(const fa_vec_entry_t * tbl,
+                                   size_t n,
+                                   int gpu_family,
+                                   int dtype,
+                                   int dk,
+                                   int dv,
+                                   int64_t ne11,
+                                   int64_t ne01) {
+    return fa_vec_pick_in(tbl, n, gpu_family, dtype, dk, dv,
+                          ne11, ne01, fa_vec_baseline_cfg(dk, dv));
+}
+
+// fa_vec_pick over any table and without the override, so the offline tuner can replay a
+// candidate table through the same lookup the runtime uses.
+inline fa_vec_cfg_t fa_vec_pick_in(const fa_vec_entry_t * tbl,
+                                   size_t                 n,
+                                   int                    gpu_family,
+                                   int                    dtype,
+                                   int                    dk,
+                                   int                    dv,
+                                   int64_t                ne11,
+                                   int64_t                ne01,
+                                   const fa_vec_cfg_t   & baseline
+                                ) {
+ //   const fa_vec_cfg_t baseline = fa_vec_baseline_cfg(dk, dv);
+
+    const int ne11_b = fa_vec_ne11_bucket(ne11);
+    if (ne11_b == 0) {
+        return baseline;  // short KV: attention is a small slice of the step, left to baseline
+    }
+
+    const int ne01_b = fa_vec_ne01_bucket(ne01);
+
+    fa_vec_key_t k{};
+    k.family = (int8_t) gpu_family;
+    k.dtype  = (int8_t) dtype;
+    k.dk     = (int16_t) dk;
+    k.dv     = (int16_t) dv;
+    k.ne11_b = (int8_t) ne11_b;
+    k.ne01_b = (int8_t) ne01_b;
+
+    // exact bucket, then the ne01 domain default (ne11 collapsed)
+    if (auto * c = fa_vec_find(tbl, n, k)) {
+        return *c;
+    }
+    k.ne11_b = FA_VEC_NE11_DEFAULT;
+    k.ne01_b = (ne01_b == 0) ? FA_VEC_DOMAIN_DECODE : FA_VEC_DOMAIN_BATCH;
+    if (auto * c = fa_vec_find(tbl, n, k)) {
+        return *c;
+    }
+
+    return baseline;
 }
 
 // test/tune-only override; when set, fa_vec_pick returns it directly.

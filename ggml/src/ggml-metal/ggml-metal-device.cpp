@@ -1064,9 +1064,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     const ggml_type tsrc0 = op->src[0]->type;
     const ggml_type tsrc1 = op->src[1]->type;
 
-    const bool bc_inp = op->src[0]->ne[0] % 32 != 0 ||
-        !ggml_metal_mul_mm_is_aligned(op->src[0]) ||
-        !ggml_metal_mul_mm_is_aligned(op->src[1]);
+    const bool aligned = ggml_metal_tensor_is_aligned(op->src[0]) &&
+        ggml_metal_tensor_is_aligned(op->src[1]);
+    const bool bc_inp = op->src[0]->ne[0] % 32 != 0 || !aligned;
 
     constexpr int NRA = SZ_SIMDGROUP * N_MM_BLOCK_Y * N_MM_SIMD_GROUP_Y;
     constexpr int NRB = SZ_SIMDGROUP * N_MM_BLOCK_X * N_MM_SIMD_GROUP_X;
@@ -1089,7 +1089,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
     const int16_t r2   = (int16_t) (ne12 / op->src[0]->ne[2]);
     const int16_t r3   = (int16_t) (ne13 / op->src[0]->ne[3]);
 
-    const bool use_tensor = has_tensor && !prec_f32;
+    const bool use_tensor = has_tensor && !prec_f32 && aligned;
 
     // The 8x4 tile halves the simdgroups per threadgroup, so it needs enough tokens to keep
     // the GPU in threadgroups; below ~192 it loses (measured 8.7% at 64 tokens on q8_0).
@@ -1507,7 +1507,9 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(gg
                     nr0 = 2;
                     nr1 = 1;
                     smem = simd_width * sizeof(float) * nr0;
-                    suffix = ne00 % 4 == 0 ? "_4" : "";
+                    suffix = ne00 % 4 == 0 &&
+                        ggml_metal_tensor_is_aligned(op->src[0]) &&
+                        ggml_metal_tensor_is_aligned(op->src[1]) ? "_4" : "";
                 }
             } break;
         case GGML_TYPE_Q1_0:
@@ -2038,11 +2040,11 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm_id(ggml_m
 
     const bool prec_f32 = ggml_prec_get_src(op, 1) == GGML_PREC_F32 && tsrc1 == GGML_TYPE_F32;
 
-    const bool bc_inp = op->src[0]->ne[0] % 32 != 0 ||
-        !ggml_metal_mul_mm_is_aligned(op->src[0]) ||
-        !ggml_metal_mul_mm_is_aligned(op->src[1]);
+    const bool aligned = ggml_metal_tensor_is_aligned(op->src[0]) &&
+        ggml_metal_tensor_is_aligned(op->src[1]);
+    const bool bc_inp = op->src[0]->ne[0] % 32 != 0 || !aligned;
 
-    const bool use_tensor = props_dev->has_tensor && !prec_f32;
+    const bool use_tensor = props_dev->has_tensor && !prec_f32 && aligned;
 
     const char * infix = use_tensor ? "_tensor" : "";
     const char * suffix = prec_f32 ? "_prec_f32" : (prec_bf16 ? "_prec_bf16" : "");
@@ -2069,6 +2071,9 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
     GGML_TENSOR_LOCALS( int32_t, ne0, op->src[0], ne);
     GGML_TENSOR_LOCALS( int32_t, ne1, op->src[1], ne);
 
+    const auto * props_dev = ggml_metal_device_get_props(ggml_metal_library_get_device(lib));
+    const int simd_width = props_dev->simd_width;
+
     char base[256];
     char name[256];
 
@@ -2094,8 +2099,10 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
                 nsg = std::min(4, (ne00 + 127) / 128);
                 nr0 = 2;
                 nr1 = 1;
-                smem = ggml_metal_device_get_props(ggml_metal_library_get_device(lib))->simd_width*sizeof(float)*nr0;
-                suffix = ne00 % 4 == 0 ? "_4" : "";
+                smem = simd_width*sizeof(float)*nr0;
+                suffix = ne00 % 4 == 0 &&
+                    ggml_metal_tensor_is_aligned(op->src[0]) &&
+                    ggml_metal_tensor_is_aligned(op->src[1]) ? "_4" : "";
             } break;
         case GGML_TYPE_Q1_0:
             {
@@ -2298,8 +2305,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
             }
     };
 
-    snprintf(base, 256, "kernel_mul_mv_id_%s_%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1), ggml_type_name(tsrc1),
-             suffix);
+    snprintf(base, 256, "kernel_mul_mv_id_%s_%s%s", ggml_metal_tname_pair(lib, tsrc0, tsrc1),
+         ggml_type_name(tsrc1), suffix);
     snprintf(name, 256, "%s_nsg=%d_split=%d", base, nsg, split);
 
     ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
